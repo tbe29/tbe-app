@@ -1,0 +1,218 @@
+﻿{
+    "createdAt":  "2026-12-11T11:36:20.5859400+07:00",
+    "workspace":  "d:\\MyLife",
+    "note":  "Pre-refactor snapshot before Phase 4 DI, Appearance precedence fix, and test environment fixes. Excludes .env.local, .netlify, dist, node_modules, and user IndexedDB data.",
+    "fileCount":  35,
+    "files":  [
+                  {
+                      "relativePath":  "package.json",
+                      "bytes":  835,
+                      "lastModified":  "2026-12-10T18:49:17.4877281+07:00",
+                      "sha256":  "40AF224A9D3D72622CE6690C498218A9D34A31162A5E5BA9957106CA25CDC176"
+                  },
+                  {
+                      "relativePath":  "vite.config.ts",
+                      "bytes":  10153,
+                      "lastModified":  "2026-12-10T18:51:33.4382425+07:00",
+                      "sha256":  "4555A33DCDFE63A4786ED45E6344017502D4CDB8AFEF07964E9514A0F1F7A0C2"
+                  },
+                  {
+                      "relativePath":  "vitest.config.ts",
+                      "bytes":  242,
+                      "lastModified":  "2026-12-10T18:31:05.3702992+07:00",
+                      "sha256":  "7207D39743E80F71EBE0F7615B4353E9D012EB531E90710EA4875049A9DFAD7E"
+                  },
+                  {
+                      "relativePath":  "tsconfig.app.json",
+                      "bytes":  655,
+                      "lastModified":  "2026-11-09T04:47:56.9042463+07:00",
+                      "sha256":  "8E5D12BA330E7D86409EDEC74B95451E0DB22EE09B9426C94B5BF817571EDDB0"
+                  },
+                  {
+                      "relativePath":  "src/vite-env.d.ts",
+                      "bytes":  165,
+                      "lastModified":  "2026-11-10T07:45:43.1715517+07:00",
+                      "sha256":  "7AF9B8C7F5AD366CF37B3DD304B55D344DED9F022BC8D0FF330274505C04D48D"
+                  },
+                  {
+                      "relativePath":  "src/main.tsx",
+                      "bytes":  533,
+                      "lastModified":  "2026-12-10T18:13:33.3069951+07:00",
+                      "sha256":  "80ABF8DCF3B9525150D14DDA80C6B9A0FF0116845C038829433C36CD8FDB8D4A"
+                  },
+                  {
+                      "relativePath":  "src/App.tsx",
+                      "bytes":  9870,
+                      "lastModified":  "2026-12-10T18:13:26.8357825+07:00",
+                      "sha256":  "E0E28CE6ADB564981EC0722415568732D4D2D384A4A8194E07322EE5C96E65BD"
+                  },
+                  {
+                      "relativePath":  "src/App.css",
+                      "bytes":  50052,
+                      "lastModified":  "2026-12-10T18:18:16.3938019+07:00",
+                      "sha256":  "58F60C9DB902872A744C9D11E6087DB31D678672F43BE9D94D458FDE874ACC74"
+                  },
+                  {
+                      "relativePath":  "src/index.css",
+                      "bytes":  6876,
+                      "lastModified":  "2026-12-10T18:18:04.6150466+07:00",
+                      "sha256":  "258A55D03A956308E8DDFAE32FF3C125B875C823C9C005D4C0DE030C8CEB60FF"
+                  },
+                  {
+                      "relativePath":  "src/app/VaultContext.tsx",
+                      "bytes":  13725,
+                      "lastModified":  "2026-11-30T11:43:01.3387082+07:00",
+                      "sha256":  "4D9900C1BD90643AC26AB1B9AD2F9599ECA7D754B63B02016DEDBBBD6897DBAA"
+                  },
+                  {
+                      "relativePath":  "src/app/LockGuard.tsx",
+                      "bytes":  13156,
+                      "lastModified":  "2026-11-09T18:15:36.3633955+07:00",
+                      "sha256":  "DA995A052E1B5E5AC8E201D597026C67F4110DFB141E6350C4437472612F86F7"
+                  },
+                  {
+                      "relativePath":  "src/services/appearancePreferences.ts",
+                      "bytes":  1821,
+                      "lastModified":  "2026-12-10T18:13:17.5981783+07:00",
+                      "sha256":  "E16DA19CE512F1625416628A89A0275CEFF6E4BF88CBA4D1D275445D2D1DBA92"
+                  },
+                  {
+                      "relativePath":  "src/services/storage/encryptedRepository.ts",
+                      "bytes":  50886,
+                      "lastModified":  "2026-12-09T12:58:22.1009027+07:00",
+                      "sha256":  "A70C670091C9703E7D6851FE6D89F1C69E8A6436973B0CAFF3B6E0441D93994E"
+                  },
+                  {
+                      "relativePath":  "src/features/DashboardSection.tsx",
+                      "bytes":  17764,
+                      "lastModified":  "2026-12-10T18:25:22.1840654+07:00",
+                      "sha256":  "244C54C8C17C2266C7A3B5848C1A9CFAFAFF583453D4F65563CC7F6538D896D2"
+                  },
+                  {
+                      "relativePath":  "src/features/FinanceSection.tsx",
+                      "bytes":  21052,
+                      "lastModified":  "2026-12-10T12:06:59.8134605+07:00",
+                      "sha256":  "BF99FA3A27D40561DA81F9C57E0F361CB03E899C6CB2F1F8887D4D8FD383DD6B"
+                  },
+                  {
+                      "relativePath":  "src/features/financeService.ts",
+                      "bytes":  21346,
+                      "lastModified":  "2026-12-09T13:02:36.8956814+07:00",
+                      "sha256":  "4609E9775D202892358C979AB17F8862209AC325D7ACE7A1A99A8A6B5060B954"
+                  },
+                  {
+                      "relativePath":  "src/features/taskService.ts",
+                      "bytes":  4562,
+                      "lastModified":  "2026-11-10T10:13:51.1451631+07:00",
+                      "sha256":  "D3DD76F666F78FDD24AF877A82CD9D1DB4A6234D38765D4337B3D727C7656C17"
+                  },
+                  {
+                      "relativePath":  "src/features/goalService.ts",
+                      "bytes":  4630,
+                      "lastModified":  "2026-11-10T10:19:01.7060888+07:00",
+                      "sha256":  "9935A5AE72DD5C0301E3AEE9C17939A3F628317F65E66D589B3C576B25BE16B8"
+                  },
+                  {
+                      "relativePath":  "src/features/habitService.ts",
+                      "bytes":  3982,
+                      "lastModified":  "2026-11-10T10:32:56.1069916+07:00",
+                      "sha256":  "C67628D35F7CC96D576391D280E8CCAC3A39DDD4FE1A2BF4FD21B7A142FCCBC9"
+                  },
+                  {
+                      "relativePath":  "src/features/studyNoteService.ts",
+                      "bytes":  3932,
+                      "lastModified":  "2026-11-10T19:31:01.0529534+07:00",
+                      "sha256":  "42D46C06BB787D1C69D1158236F86F041E1825E8B24C91737B24E9380F76ECCA"
+                  },
+                  {
+                      "relativePath":  "src/features/settings/SettingsSection.tsx",
+                      "bytes":  10191,
+                      "lastModified":  "2026-12-09T12:10:30.0268747+07:00",
+                      "sha256":  "F046943A49BF293F2B8BCBBAB7EA573BFE1F3B7788B340EBD216F1987DCA1CBF"
+                  },
+                  {
+                      "relativePath":  "src/features/settings/profileService.ts",
+                      "bytes":  1534,
+                      "lastModified":  "2026-11-10T05:04:35.5019287+07:00",
+                      "sha256":  "4C1F0E5D0B8661ABA8D54FBC220DC78DBCCF2E9264012F2DA912549F7141D96B"
+                  },
+                  {
+                      "relativePath":  "src/features/journal/journalService.ts",
+                      "bytes":  8107,
+                      "lastModified":  "2026-11-10T00:16:21.3389893+07:00",
+                      "sha256":  "AF4A3A77767E632FC30958BD394228DDDE1A5D10285411C8C800818835EE18AB"
+                  },
+                  {
+                      "relativePath":  "tests/setup.ts",
+                      "bytes":  431,
+                      "lastModified":  "2026-12-10T18:32:56.0848345+07:00",
+                      "sha256":  "B5449E0313FB3FE167EDDE9AFCCB6C224FEE95B8B55A88233DCC45A0FA9C599A"
+                  },
+                  {
+                      "relativePath":  "tests/phase4-independent.test.ts",
+                      "bytes":  4163,
+                      "lastModified":  "2026-12-10T18:33:42.2279605+07:00",
+                      "sha256":  "EA090F27AB7B29B3E892A861AD97578240992F435C3C049AAA0070FA1017A2F5"
+                  },
+                  {
+                      "relativePath":  "reports/phase4-implementation.md",
+                      "bytes":  4217,
+                      "lastModified":  "2026-12-10T18:43:10.9184597+07:00",
+                      "sha256":  "A3283D67812B68C0060D0F85CCCBBB3471C050A7DC547BEED3F85D2D812B88ED"
+                  },
+                  {
+                      "relativePath":  "src/testFixtures/financeService.ts",
+                      "bytes":  2332,
+                      "lastModified":  "2026-12-10T18:48:39.8596980+07:00",
+                      "sha256":  "E20F451A94A7BBEE6BC7684EAE160A7A210D01EFD07861FA89D9F0A5280B250E"
+                  },
+                  {
+                      "relativePath":  "src/testFixtures/goalService.ts",
+                      "bytes":  452,
+                      "lastModified":  "2026-12-10T18:48:55.2269695+07:00",
+                      "sha256":  "C04872FC95D8F02DBA0764866EECB40BDEB692A180015B4CED5F3F0E6A162726"
+                  },
+                  {
+                      "relativePath":  "src/testFixtures/habitService.ts",
+                      "bytes":  350,
+                      "lastModified":  "2026-12-10T18:48:56.4734876+07:00",
+                      "sha256":  "C1EA44D0888D97D52E139F2CBD24C49594D6B718F0E92643961C7F38BF3F902D"
+                  },
+                  {
+                      "relativePath":  "src/testFixtures/lockGuard.tsx",
+                      "bytes":  131,
+                      "lastModified":  "2026-12-10T18:48:38.6085151+07:00",
+                      "sha256":  "8346761AFCE7B39D21A3DB114F0EE08890E228972B3B00BCE5C6ECBE74BC940F"
+                  },
+                  {
+                      "relativePath":  "src/testFixtures/profileService.ts",
+                      "bytes":  368,
+                      "lastModified":  "2026-12-10T18:48:52.7235300+07:00",
+                      "sha256":  "5BD46627F1E22FE74DFD3DED8E6F0E840C30F6DF2FEA4CFDB3BE603A1E0D6097"
+                  },
+                  {
+                      "relativePath":  "src/testFixtures/taskService.ts",
+                      "bytes":  372,
+                      "lastModified":  "2026-12-10T18:48:54.0023930+07:00",
+                      "sha256":  "C2E165A1BE47A11EED6E58570001708B44E4BCAE78170F05371B81EFC07E750C"
+                  },
+                  {
+                      "relativePath":  "src/testFixtures/vaultContext.tsx",
+                      "bytes":  1473,
+                      "lastModified":  "2026-12-10T18:52:05.1690047+07:00",
+                      "sha256":  "9B2A35C82B3A1DAD9288F005B525A2234376BBBF5B8FDA5FE69C52F78298D52A"
+                  },
+                  {
+                      "relativePath":  "src/services/backup/backupService.ts",
+                      "bytes":  27855,
+                      "lastModified":  "2026-11-09T18:14:49.5443308+07:00",
+                      "sha256":  "098351B2F007AEC820261CF6B29D6044FDB6DEF0A3644A50DDA6C5DA6DF708C5"
+                  },
+                  {
+                      "relativePath":  "src/services/encryption/vaultPassphraseService.ts",
+                      "bytes":  2458,
+                      "lastModified":  "2026-11-10T04:49:20.8438783+07:00",
+                      "sha256":  "4EB949137375C719BE7F3AC3CE9D26F9EC033289FD44125AA8642F2C6B8584F9"
+                  }
+              ]
+}

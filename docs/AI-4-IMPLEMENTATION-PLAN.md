@@ -1,0 +1,26 @@
+# MyLife — Phase AI-4: Quest Master & RPG Implementation Roadmap
+
+- **Project:** MyLife — Personal OS (`D:\MyLife`)
+- **Mode:** Phased Local-First Roadmap (Thực thi từng bước nhỏ sau khi thiết kế AI-4 được phê duyệt)
+- **Date:** `2026-12-12`
+
+---
+
+## 1. Lộ trình triển khai đề xuất (AI-4.1 → AI-4.6)
+
+| Giai đoạn | Phạm vi công việc chính | Thành phần chạm tới | Tiêu chí kiểm thử bắt buộc trước khi sang bước kế tiếp |
+|---|---|---|---|
+| **AI-4.1: Local RPG & Quest Storage Foundation** | Mở rộng `ModuleKey` (`quests`, `rpg_profile`, `xp_ledger`, `rewards`), thêm types + strict schema validators (`validators.ts`), xây dựng `xpCalculator.ts` (`XP_FORMULA_VERSION = 'v1'`, Overall & 3 Skill Levels), `questService.ts`, `rpgService.ts` (CAS + `expectedGeneration` + idempotent `xp_ledger` + Achievement evaluator + Reward redemption). | `src/types/models.ts`, `src/services/validation/validators.ts`, `src/features/rpg/*` *(mới)*, unit/CAS tests trong `tests/` | - Backup/restore dữ liệu cũ Phase 7.1 tương thích 100%.<br>- Test 10 Level curve chính xác, anti-farm daily cap `350 XP`, double-completion CAS reject (cộng đúng 1 lần), frozen `criteriaHash`, immutable `xp_ledger` correction audit.<br>- `tsc -b`, `eslint`, `vite build`, toàn bộ root tests PASS. |
+| **AI-4.2: D1 Schema `0005` & Gateway Quest Validator/XP Preview** | Tạo migration `0005_quest_master_rpg.sql` (`epic`, extended `status`, `input_version`, `title_hash`, `xp_reward_preview`, `criteria_count`, map tương thích `0003`), nâng cấp `validateAiPlanOutputWithActionGuard()` cho `acceptanceCriteria[]` & chặn câu sáo rỗng, cập nhật `buildAgentScopedAiContext()` truyền `habitCompletionRates`, `goalProgressPct`, `ai_memories` (vẫn cấm 100% Finance/Journal). | `ai-gateway/migrations/0005*`, `ai-gateway/src/types.ts`, `validation/requestSchemas.ts`, `workspace/aiContextBuilder.ts`, `workspace/workspaceStore.ts` | - Migration reset `0001 -> 0005` áp dụng sạch và giữ nguyên dữ liệu cũ `0003`/`0004`.<br>- Action Guard chặn Quest không có `acceptanceCriteria`, Quest thưởng theo TFT LP, hoặc prompt injection tự đặt XP.<br>- Cross-agent isolation tests PASS. |
+| **AI-4.3: Quest Master Components trong AI-3 Orchestrator** | Cài đặt `questPlanner.ts`, `questDifficultyEvaluator.ts`, `questPrioritizer.ts`, nối trực tiếp vào `orchestrator.ts` & `deterministicRules.ts` (vẫn dùng 1 queue/scheduler AI-3 duy nhất). Thêm dedup `title_hash` 48h, quota `max 3 new/day`, `max 5 active/pending`, overload split/defer. | `ai-gateway/src/agent/questPlanner.ts` *(mới)*, `orchestrator.ts`, `deterministicRules.ts`, `tests/ai4-*` | - Overload test: hạ cấp/defer khi `active >= 4` hoặc lịch bận mà không hạ target `GoalItem`.<br>- Dedup 48h + daily limit `3/day` PASS.<br>- Budget throttling (`50%`/`85%`/`45k`) & `MockAiProvider` `0 VND` PASS. |
+| **AI-4.4: Local Sync Pull, Approval Inbox & Linked Task Adapter** | Cập nhật `syncTypes.ts`, `syncValidator.ts`, `syncCoordinator.ts` để giữ nguyên bản ghi ở staging **`pending_approval`** (không ghi `quests` hoặc `tasks` tự động trước khi user Accept); viết flow `acceptQuest()`, `editAndAcceptQuest()`, `rejectQuest()`, `deferQuest()` dùng CAS + ACK lên D1. *(Vẫn giữ `AI_CLOUD_WORKSPACE_ENABLED = false` cho đến khi có phê duyệt UI)*. | `src/services/aiSync/*`, `src/features/rpg/questApprovalService.ts` *(mới)*, client sync tests | - Pull về Vault trước Accept: `0` record ghi vào `'tasks'` và `'quests'` chính thức.<br>- Accept 2 lần / retry mạng không tạo trùng Quest.<br>- Vault generation thay đổi -> `stale_generation_review` bảo toàn Local Vault.<br>- Offline fallback hoạt động 100%. |
+| **AI-4.5: UI `Home` RPG & `Settings > Quest Master` *(Cần phê duyệt riêng)*** | Tích hợp giao diện gọn trên `DashboardSection.tsx` (compact Level strip, tối đa 1–2 thẻ Pending Approval Accept/Edit/Reject, Active Quests checklist + Undo, milestone reward banner) và panel cấu hình trong `SettingsSection.tsx` (`Settings > Personal / AI Control Center`). Tuân thủ UI design Phase 5/6.3 (44px touch target, mobile-first iPhone). | `src/features/DashboardSection.tsx`, `src/features/settings/*`, `src/App.css` | - Playwright / Chromium UI & iPhone viewport tests (390x844, light/dark, focus visibility, không nested scroll).<br>- Regression Home Task/Habit Undo + Finance wallets giữ nguyên 100%. |
+| **AI-4.6: Real-Data Privacy Review & Opt-in Activation *(Cần phê duyệt riêng)*** | Kiểm toán bảo mật độc lập trước khi bật `AI_CLOUD_WORKSPACE_ENABLED`, kiểm chứng điều khoản Gemini/Prepay trước khi cho phép chuyển khỏi `synthetic_only`. | Docs / Audit + Opt-in Config | - Bắt buộc có báo cáo Audit độc lập PASS và xác nhận bằng văn bản của người dùng. |
+
+---
+
+## 2. Nguyên tắc cổng kiểm soát (Gating Rules)
+
+1. **Cổng hiện tại:** Dừng ngay sau tài liệu thiết kế AI-4 này. Không bắt đầu `AI-4.1` cho đến khi bạn rà soát và phê duyệt.
+2. **Bảo toàn Phase 7.1:** Tất cả các bước `AI-4.1` → `AI-4.4` đều chạy **synthetic local (`0 VND`)** với feature flag UI tắt (`AI_CLOUD_WORKSPACE_ENABLED = false`), bảo đảm không ảnh hưởng ứng dụng hiện tại của người dùng trên iPhone.
+3. **Không tạo module nhập dữ liệu TFT riêng:** Cho tới khi có một phase thiết kế riêng được duyệt cho TFT, Quest Master chỉ tiêu thụ `tftFocusAreas` & thống kê tổng hợp được cấp quyền.

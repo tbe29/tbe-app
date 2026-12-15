@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mylife-ai-gateway-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "vars": {
+    "ENVIRONMENT": "local_synthetic_test",
+    "AI_DATA_MODE": "synthetic_only",
+    "AI_PROVIDER_MODE": "mock",
+    "ACTIVE_KEK_VERSION": "1"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mylife_ai_workspace_local",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/15 * * * *",
+      "0 17 * * *",
+      "0 12 * * 0"
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "verifiedAt": "2026-12-11T11:54:55+07:00",
+  "mode": "phase4-test (InMemoryVaultRepository + ephemeral WebCrypto AES-GCM key, zero IndexedDB)",
+  "homeWalletParity": {
+    "homeLiving": "1.100.000₫",
+    "homeSavings": "100.000₫",
+    "financeLiving": "1.100.000 ₫",
+    "financeSavings": "100.000 ₫",
+    "matched": true
+  },
+  "viewports": [
+    { "screen": "Home", "viewport": "375x812", "htmlWidth": 375, "bodyWidth": 375, "maxRight": 375, "horizontalOverflow": false, "navInsideViewport": true },
+    { "screen": "Home", "viewport": "390x844", "htmlWidth": 390, "bodyWidth": 390, "maxRight": 390, "horizontalOverflow": false, "navInsideViewport": true },
+    { "screen": "Home", "viewport": "430x932", "htmlWidth": 430, "bodyWidth": 430, "maxRight": 430, "horizontalOverflow": false, "navInsideViewport": true },
+    { "screen": "Settings", "viewport": "375x812", "htmlWidth": 360, "bodyWidth": 360, "maxRight": 360, "horizontalOverflow": false, "navInsideViewport": true },
+    { "screen": "Settings", "viewport": "390x844", "htmlWidth": 375, "bodyWidth": 375, "maxRight": 375, "horizontalOverflow": false, "navInsideViewport": true },
+    { "screen": "Settings", "viewport": "430x932", "htmlWidth": 415, "bodyWidth": 415, "maxRight": 415, "horizontalOverflow": false, "navInsideViewport": true },
+    { "screen": "Finance", "viewport": "375x812", "htmlWidth": 360, "bodyWidth": 360, "maxRight": 360, "horizontalOverflow": false, "navInsideViewport": true },
+    { "screen": "Finance", "viewport": "390x844", "htmlWidth": 375, "bodyWidth": 375, "maxRight": 375, "horizontalOverflow": false, "navInsideViewport": true },
+    { "screen": "Finance", "viewport": "430x932", "htmlWidth": 415, "bodyWidth": 415, "maxRight": 415, "horizontalOverflow": false, "navInsideViewport": true }
+  ],
+  "appearanceChecks": {
+    "vaultHydrationWhenLocalEmpty": { "urlParam": "?vaultAppearance=light-emerald", "theme": "light", "accent": "emerald", "passed": true },
+    "userOverrideAndReloadPersistence": { "selectedTheme": "dark", "selectedAccent": "indigo", "reloadedUnder": "?vaultAppearance=light-emerald", "themeAfterReload": "dark", "accentAfterReload": "indigo", "passed": true }
+  },
+  "browserSelfTests": {
+    "M0.6 Journal": { "passed": 5, "total": 5, "durationMs": 1113, "allPassed": true },
+    "M0.5 Backup": { "passed": 10, "total": 10, "durationMs": 4423, "allPassed": true },
+    "M0.4 Lock": { "passed": 6, "total": 6, "durationMs": 1777, "allPassed": true },
+    "M0.3 Storage": { "passed": 7, "total": 7, "durationMs": 743, "allPassed": true },
+    "M0.2 Crypto": { "passed": 6, "total": 6, "durationMs": 3112, "allPassed": true },
+    "Phase 3 Finance": { "passed": 21, "total": 21, "durationMs": 3976, "allPassed": true },
+    "Phase 3.1 Google Calendar (mock)": { "passed": 5, "total": 5, "durationMs": 18, "allPassed": true },
+    "totalChecksPassed": 60,
+    "totalChecksCount": 60
+  },
+  "consoleErrors": 0
+}

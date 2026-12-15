@@ -1,0 +1,20 @@
+# AI Gateway Local Sandbox Configuration Template (PLACEHOLDERS ONLY — ZERO REAL SECRETS)
+# Copy manually ONLY when explicitly authorized by the user for a free-tier synthetic sandbox test.
+# Never commit .dev.vars or any real key to Git.
+
+ENVIRONMENT="local_synthetic_test"
+AI_DATA_MODE="synthetic_only"
+AI_PROVIDER_MODE="mock"
+GEMINI_LIVE_ENABLED="false"
+EMERGENCY_STOP="false"
+ACTIVE_KEK_VERSION="1"
+
+# Leave empty while AI-6.13 / Local Synthetic Sandbox keeps live network OFF
+GEMINI_API_KEY=""
+GEMINI_MODEL_ID="gemini-2.5-flash-lite"
+GEMINI_PRICING_VERSION="2026-12-v1"
+GEMINI_FX_VND_PER_USD=""
+GEMINI_BILLING_VERIFIED="false"
+AI_ALLOW_SYNTHETIC_FALLBACK="false"
+MAX_COST_PER_REQUEST_VND="500"
+MAX_JOBS_PER_MONTH="300"

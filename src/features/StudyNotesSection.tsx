@@ -1,0 +1,239 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useVault } from '../app/vaultContextInstance'
+import type { StudyNote } from '../types/models'
+import { focusAndScrollField } from '../utils/focusField'
+import {
+  createStudyNote,
+  deleteStudyNote,
+  listStudyNotesWithEnvelopeMeta,
+  updateStudyNote,
+} from './studyNoteService'
+import { MutationConflictError } from './mutationGuard'
+
+function formatDate(iso: string): string {
+  return new Intl.DateTimeFormat('vi-VN', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso))
+}
+
+export function StudyNotesSection() {
+  const { vaultKey, vaultMeta, repository, refreshVaultState } = useVault()
+  const [notes, setNotes] = useState<StudyNote[]>([])
+  const [envelopeVersions, setEnvelopeVersions] = useState<Record<string, string>>({})
+  const [loadedGeneration, setLoadedGeneration] = useState<number | undefined>(undefined)
+  const [title, setTitle] = useState('')
+  const [subject, setSubject] = useState('')
+  const [content, setContent] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingEnvelopeUpdatedAt, setEditingEnvelopeUpdatedAt] = useState<string | undefined>(undefined)
+  const [editingGeneration, setEditingGeneration] = useState<number | undefined>(undefined)
+  const [isFormOpen, setIsFormOpen] = useState(false)
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const reload = useCallback(async () => {
+    if (!vaultKey) return
+    const capturedGeneration = vaultMeta?.activeGeneration
+    try {
+      const result = await listStudyNotesWithEnvelopeMeta({ vaultKey, repository })
+      setNotes(result.notes)
+      setEnvelopeVersions(result.envelopeUpdatedAtById)
+      setLoadedGeneration(capturedGeneration)
+    }
+    catch { setError('Không thể tải ghi chú học tập.') }
+    finally { setLoading(false) }
+  }, [repository, vaultKey, vaultMeta?.activeGeneration])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!vaultKey) return
+    const capturedGeneration = vaultMeta?.activeGeneration
+    void listStudyNotesWithEnvelopeMeta({ vaultKey, repository })
+      .then((result) => {
+        if (!cancelled) {
+          setNotes(result.notes)
+          setEnvelopeVersions(result.envelopeUpdatedAtById)
+          setLoadedGeneration(capturedGeneration)
+        }
+      })
+      .catch(() => { if (!cancelled) setError('Không thể tải ghi chú học tập.') })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [repository, vaultKey, vaultMeta?.activeGeneration, vaultMeta?.currentRevision])
+
+  const reset = () => {
+    setTitle(''); setSubject(''); setContent(''); setEditingId(null)
+    setEditingEnvelopeUpdatedAt(undefined); setEditingGeneration(undefined)
+  }
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!vaultKey) return
+    const sessionGeneration = editingId
+      ? (editingGeneration ?? loadedGeneration ?? vaultMeta?.activeGeneration)
+      : (loadedGeneration ?? vaultMeta?.activeGeneration)
+    if (typeof sessionGeneration !== 'number') {
+      setError('Chưa xác định được phiên bản Vault hiện tại. Vui lòng tải lại trang.')
+      return
+    }
+    setSaving(true); setError(null); setNotice(null)
+    let savedOk = false
+    try {
+      const input = { title, subject, content }
+      if (editingId) {
+        await updateStudyNote({
+          vaultKey,
+          repository,
+          id: editingId,
+          input,
+          expectedEnvelopeUpdatedAt: editingEnvelopeUpdatedAt,
+          expectedGeneration: sessionGeneration,
+        })
+        setNotice('Đã lưu thay đổi ghi chú.')
+      } else {
+        await createStudyNote({
+          vaultKey,
+          repository,
+          input,
+          expectedGeneration: sessionGeneration,
+        })
+        setNotice('Đã tạo ghi chú học tập.')
+      }
+      savedOk = true
+      reset(); setIsFormOpen(false)
+    } catch (err) {
+      if (err instanceof MutationConflictError) {
+        if (err.message.includes('phiên bản Vault')) {
+          setError('Phiên Vault đã thay đổi ở nơi khác. Thao tác vừa rồi đã bị từ chối để bảo vệ dữ liệu; vui lòng tải lại trang hoặc mở khóa lại Vault.')
+        } else {
+          setError('Ghi chú đã thay đổi ở nơi khác. Danh sách vừa được tải lại.')
+          await reload()
+        }
+      } else {
+        setError(err instanceof Error ? err.message : 'Không thể lưu ghi chú.')
+      }
+    }
+    if (savedOk) {
+      try { await refreshVaultState() }
+      catch { setNotice('Đã lưu ghi chú vào Vault, nhưng chưa đồng bộ lại trạng thái tổng.') }
+      await reload()
+    }
+    setSaving(false)
+  }
+
+  const openCreateForm = () => {
+    reset(); setDeleteId(null); setError(null); setNotice(null); setIsFormOpen(true)
+    window.requestAnimationFrame(() => focusAndScrollField('study-note-title'))
+  }
+
+  const closeForm = () => {
+    reset(); setError(null); setIsFormOpen(false)
+  }
+
+  const edit = (note: StudyNote) => {
+    setEditingId(note.id); setEditingEnvelopeUpdatedAt(envelopeVersions[note.id])
+    setEditingGeneration(loadedGeneration ?? vaultMeta?.activeGeneration)
+    setTitle(note.title); setSubject(note.subject ?? ''); setContent(note.content); setDeleteId(null); setError(null); setNotice(null); setIsFormOpen(true)
+    window.requestAnimationFrame(() => focusAndScrollField('study-note-title'))
+  }
+
+  const remove = async (id: string) => {
+    if (!vaultKey) return
+    const sessionGeneration = loadedGeneration ?? vaultMeta?.activeGeneration
+    if (typeof sessionGeneration !== 'number') {
+      setError('Chưa xác định được phiên bản Vault hiện tại. Vui lòng tải lại trang.')
+      return
+    }
+    setSaving(true); setError(null); setNotice(null)
+    let deletedOk = false
+    try {
+      await deleteStudyNote({
+        vaultKey,
+        repository,
+        id,
+        expectedEnvelopeUpdatedAt: envelopeVersions[id],
+        expectedGeneration: sessionGeneration,
+      })
+      deletedOk = true
+      setDeleteId(null); setNotice('Đã xóa ghi chú.')
+      if (editingId === id) reset()
+    } catch (err) {
+      setDeleteId(null)
+      if (err instanceof MutationConflictError) {
+        if (err.message.includes('phiên bản Vault')) {
+          setError('Phiên Vault đã thay đổi ở nơi khác. Thao tác xóa đã bị từ chối để bảo vệ dữ liệu; vui lòng tải lại trang hoặc mở khóa lại Vault.')
+        } else {
+          setError('Ghi chú vừa được thay đổi ở nơi khác nên chưa xóa. Danh sách vừa được tải lại.')
+          await reload()
+        }
+      } else {
+        setError(err instanceof Error ? err.message : 'Không thể xóa ghi chú.')
+      }
+    }
+    if (deletedOk) {
+      try { await refreshVaultState() }
+      catch { setNotice('Đã xóa ghi chú khỏi Vault, nhưng chưa đồng bộ lại trạng thái tổng.') }
+      await reload()
+    }
+    setSaving(false)
+  }
+
+  const isLongNote = (text: string) => text.length > 180 || text.split('\n').length > 4
+
+  return (
+    <section className="surface-card" aria-labelledby="study-notes-heading">
+      <div className="card-header">
+        <h2 id="study-notes-heading" className="card-title">Ghi chú học tập</h2>
+        <div className="card-header-meta">
+          <span className="phase-tag">{notes.length} ghi chú</span>
+          {!isFormOpen ? (
+            <button type="button" className="selftest-action-btn" onClick={openCreateForm} disabled={loading || saving}>+ Thêm ghi chú</button>
+          ) : (
+            <button type="button" className="theme-toggle-btn" onClick={closeForm} disabled={saving}>← Danh sách</button>
+          )}
+        </div>
+      </div>
+
+      {isFormOpen ? (
+        <>
+          <form className="study-note-form" onSubmit={(event) => void submit(event)}>
+            {editingId && <div className="edit-mode-banner" role="status"><span>Đang sửa ghi chú…</span></div>}
+            <label className="form-field"><span className="form-label">Tiêu đề</span><input id="study-note-title" className="form-input" required maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ví dụ: Chương 1 — Tổng quan" disabled={saving} /></label>
+            <label className="form-field"><span className="form-label">Môn học (không bắt buộc, tự nhập)</span><input className="form-input" maxLength={120} value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="Ví dụ: Sinh học" disabled={saving} /></label>
+            <label className="form-field"><span className="form-label">Nội dung</span><textarea className="form-input study-note-content" required maxLength={50000} value={content} onChange={(event) => setContent(event.target.value)} placeholder="Ghi lại kiến thức cần nhớ…" disabled={saving} /></label>
+            <div className="selftest-button-row"><button className="selftest-action-btn" type="submit" disabled={saving}>{saving ? 'Đang lưu…' : editingId ? 'Lưu ghi chú' : 'Thêm ghi chú'}</button><button className="theme-toggle-btn" type="button" onClick={closeForm} disabled={saving}>Hủy</button></div>
+          </form>
+          {error && <div className="vault-error-banner" role="alert">{error}</div>}
+        </>
+      ) : (
+        <>
+          {error && <div className="vault-error-banner" role="alert">{error}</div>}{notice && <div className="vault-info-banner" role="status">{notice}</div>}
+          {loading ? <p className="brand-subtitle" aria-live="polite">Đang tải ghi chú…</p> : notes.length === 0 ? <div className="journal-empty-state"><span className="module-item-name">Chưa có ghi chú học tập</span><span className="module-item-desc">Bấm “+ Thêm ghi chú” ở góc trên để lưu ghi chú đầu tiên.</span></div> : (
+            <ul className="study-note-list">{notes.map((note) => {
+              const canExpand = isLongNote(note.content)
+              const expanded = Boolean(expandedIds[note.id])
+              return <li key={note.id} className="study-note-item">
+                <div className="study-note-heading"><div><h3 className="module-item-name">{note.title}</h3><span className="module-item-desc">{note.subject || 'Chưa gắn môn học'} · Cập nhật {formatDate(note.updatedAt)}</span></div></div>
+                <p className={canExpand && !expanded ? 'study-note-preview study-note-preview-collapsed' : 'study-note-preview'}>{note.content}</p>
+                {canExpand && (
+                  <button
+                    type="button"
+                    className="dashboard-link-btn"
+                    aria-expanded={expanded}
+                    onClick={() => setExpandedIds((current) => ({ ...current, [note.id]: !expanded }))}
+                  >
+                    {expanded ? 'Thu gọn' : 'Xem thêm'}
+                  </button>
+                )}
+                <div className="selftest-button-row"><button type="button" className="theme-toggle-btn" onClick={() => edit(note)} disabled={saving}>Sửa</button><button type="button" className="journal-danger-outline-btn" onClick={() => setDeleteId(deleteId === note.id ? null : note.id)} disabled={saving}>Xóa</button></div>
+                {deleteId === note.id && <div className="journal-delete-confirm" role="alertdialog" aria-label="Xác nhận xóa ghi chú"><span className="module-item-desc">Xóa ghi chú này?</span><div className="selftest-button-row"><button type="button" className="journal-danger-btn" onClick={() => void remove(note.id)} disabled={saving}>Xóa ghi chú</button><button type="button" className="theme-toggle-btn" onClick={() => setDeleteId(null)} disabled={saving}>Giữ lại</button></div></div>}
+              </li>
+            })}</ul>
+          )}
+        </>
+      )}
+    </section>
+  )
+}

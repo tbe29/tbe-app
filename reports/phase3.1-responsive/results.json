@@ -1,0 +1,587 @@
+[
+  {
+    "viewport": {
+      "width": 375,
+      "height": 812
+    },
+    "type": "Chi tiêu",
+    "pass": true,
+    "metrics": {
+      "width": 375,
+      "height": 812,
+      "documentWidth": 375,
+      "bodyWidth": 375,
+      "scrollHeight": 2250,
+      "scrollY": 808,
+      "card": {
+        "left": 16,
+        "right": 359,
+        "top": 212.2,
+        "bottom": 749,
+        "width": 343,
+        "height": 536.8
+      },
+      "number": {
+        "left": 33,
+        "right": 342,
+        "top": 474,
+        "bottom": 518,
+        "width": 309,
+        "height": 44
+      },
+      "date": {
+        "left": 33,
+        "right": 342,
+        "top": 551,
+        "bottom": 595,
+        "width": 309,
+        "height": 44
+      },
+      "submit": {
+        "left": 33,
+        "right": 171.7,
+        "top": 688,
+        "bottom": 732,
+        "width": 138.7,
+        "height": 44
+      },
+      "nav": {
+        "left": 0,
+        "right": 375,
+        "top": 752,
+        "bottom": 812,
+        "width": 375,
+        "height": 60
+      },
+      "dateValue": "2026-12-10",
+      "amountValue": "35000",
+      "numberInsideCard": true,
+      "dateInsideCard": true,
+      "submitInsideCard": true,
+      "submitCoveredByNav": false,
+      "horizontalOverflow": false
+    },
+    "consoleErrors": [],
+    "screenshot": "D:/MyLife/reports/phase3.1-responsive/375x812-expense.png"
+  },
+  {
+    "viewport": {
+      "width": 375,
+      "height": 812
+    },
+    "type": "Thu nhập",
+    "pass": true,
+    "metrics": {
+      "width": 375,
+      "height": 812,
+      "documentWidth": 375,
+      "bodyWidth": 375,
+      "scrollHeight": 2250,
+      "scrollY": 888,
+      "card": {
+        "left": 16,
+        "right": 359,
+        "top": 132.2,
+        "bottom": 669,
+        "width": 343,
+        "height": 536.8
+      },
+      "number": {
+        "left": 33,
+        "right": 342,
+        "top": 394,
+        "bottom": 438,
+        "width": 309,
+        "height": 44
+      },
+      "date": {
+        "left": 33,
+        "right": 342,
+        "top": 471,
+        "bottom": 515,
+        "width": 309,
+        "height": 44
+      },
+      "submit": {
+        "left": 33,
+        "right": 174.9,
+        "top": 608,
+        "bottom": 652,
+        "width": 141.9,
+        "height": 44
+      },
+      "nav": {
+        "left": 0,
+        "right": 375,
+        "top": 752,
+        "bottom": 812,
+        "width": 375,
+        "height": 60
+      },
+      "dateValue": "2026-12-10",
+      "amountValue": "35000",
+      "numberInsideCard": true,
+      "dateInsideCard": true,
+      "submitInsideCard": true,
+      "submitCoveredByNav": false,
+      "horizontalOverflow": false
+    },
+    "consoleErrors": [],
+    "screenshot": "D:/MyLife/reports/phase3.1-responsive/375x812-income.png"
+  },
+  {
+    "viewport": {
+      "width": 375,
+      "height": 812
+    },
+    "type": "Chuyển ví",
+    "pass": true,
+    "metrics": {
+      "width": 375,
+      "height": 812,
+      "documentWidth": 375,
+      "bodyWidth": 375,
+      "scrollHeight": 2321,
+      "scrollY": 968,
+      "card": {
+        "left": 16,
+        "right": 359,
+        "top": 52.2,
+        "bottom": 659.4,
+        "width": 343,
+        "height": 607.2
+      },
+      "number": {
+        "left": 33,
+        "right": 342,
+        "top": 384.4,
+        "bottom": 428.4,
+        "width": 309,
+        "height": 44
+      },
+      "date": {
+        "left": 33,
+        "right": 342,
+        "top": 461.4,
+        "bottom": 505.4,
+        "width": 309,
+        "height": 44
+      },
+      "submit": {
+        "left": 33,
+        "right": 216,
+        "top": 598.4,
+        "bottom": 642.4,
+        "width": 183,
+        "height": 44
+      },
+      "nav": {
+        "left": 0,
+        "right": 375,
+        "top": 752,
+        "bottom": 812,
+        "width": 375,
+        "height": 60
+      },
+      "dateValue": "2026-12-10",
+      "amountValue": "35000",
+      "numberInsideCard": true,
+      "dateInsideCard": true,
+      "submitInsideCard": true,
+      "submitCoveredByNav": false,
+      "horizontalOverflow": false
+    },
+    "consoleErrors": [],
+    "screenshot": "D:/MyLife/reports/phase3.1-responsive/375x812-transfer.png"
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "type": "Chi tiêu",
+    "pass": true,
+    "metrics": {
+      "width": 390,
+      "height": 844,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "scrollHeight": 2250,
+      "scrollY": 791,
+      "card": {
+        "left": 16,
+        "right": 374,
+        "top": 229.2,
+        "bottom": 766,
+        "width": 358,
+        "height": 536.8
+      },
+      "number": {
+        "left": 33,
+        "right": 357,
+        "top": 491,
+        "bottom": 535,
+        "width": 324,
+        "height": 44
+      },
+      "date": {
+        "left": 33,
+        "right": 357,
+        "top": 568,
+        "bottom": 612,
+        "width": 324,
+        "height": 44
+      },
+      "submit": {
+        "left": 33,
+        "right": 171.7,
+        "top": 705,
+        "bottom": 749,
+        "width": 138.7,
+        "height": 44
+      },
+      "nav": {
+        "left": 0,
+        "right": 390,
+        "top": 784,
+        "bottom": 844,
+        "width": 390,
+        "height": 60
+      },
+      "dateValue": "2026-12-10",
+      "amountValue": "35000",
+      "numberInsideCard": true,
+      "dateInsideCard": true,
+      "submitInsideCard": true,
+      "submitCoveredByNav": false,
+      "horizontalOverflow": false
+    },
+    "consoleErrors": [],
+    "screenshot": "D:/MyLife/reports/phase3.1-responsive/390x844-expense.png"
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "type": "Thu nhập",
+    "pass": true,
+    "metrics": {
+      "width": 390,
+      "height": 844,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "scrollHeight": 2250,
+      "scrollY": 871,
+      "card": {
+        "left": 16,
+        "right": 374,
+        "top": 149.2,
+        "bottom": 686,
+        "width": 358,
+        "height": 536.8
+      },
+      "number": {
+        "left": 33,
+        "right": 357,
+        "top": 411,
+        "bottom": 455,
+        "width": 324,
+        "height": 44
+      },
+      "date": {
+        "left": 33,
+        "right": 357,
+        "top": 488,
+        "bottom": 532,
+        "width": 324,
+        "height": 44
+      },
+      "submit": {
+        "left": 33,
+        "right": 174.9,
+        "top": 625,
+        "bottom": 669,
+        "width": 141.9,
+        "height": 44
+      },
+      "nav": {
+        "left": 0,
+        "right": 390,
+        "top": 784,
+        "bottom": 844,
+        "width": 390,
+        "height": 60
+      },
+      "dateValue": "2026-12-10",
+      "amountValue": "35000",
+      "numberInsideCard": true,
+      "dateInsideCard": true,
+      "submitInsideCard": true,
+      "submitCoveredByNav": false,
+      "horizontalOverflow": false
+    },
+    "consoleErrors": [],
+    "screenshot": "D:/MyLife/reports/phase3.1-responsive/390x844-income.png"
+  },
+  {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "type": "Chuyển ví",
+    "pass": true,
+    "metrics": {
+      "width": 390,
+      "height": 844,
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "scrollHeight": 2321,
+      "scrollY": 951,
+      "card": {
+        "left": 16,
+        "right": 374,
+        "top": 69.2,
+        "bottom": 676.4,
+        "width": 358,
+        "height": 607.2
+      },
+      "number": {
+        "left": 33,
+        "right": 357,
+        "top": 401.4,
+        "bottom": 445.4,
+        "width": 324,
+        "height": 44
+      },
+      "date": {
+        "left": 33,
+        "right": 357,
+        "top": 478.4,
+        "bottom": 522.4,
+        "width": 324,
+        "height": 44
+      },
+      "submit": {
+        "left": 33,
+        "right": 216,
+        "top": 615.4,
+        "bottom": 659.4,
+        "width": 183,
+        "height": 44
+      },
+      "nav": {
+        "left": 0,
+        "right": 390,
+        "top": 784,
+        "bottom": 844,
+        "width": 390,
+        "height": 60
+      },
+      "dateValue": "2026-12-10",
+      "amountValue": "35000",
+      "numberInsideCard": true,
+      "dateInsideCard": true,
+      "submitInsideCard": true,
+      "submitCoveredByNav": false,
+      "horizontalOverflow": false
+    },
+    "consoleErrors": [],
+    "screenshot": "D:/MyLife/reports/phase3.1-responsive/390x844-transfer.png"
+  },
+  {
+    "viewport": {
+      "width": 430,
+      "height": 932
+    },
+    "type": "Chi tiêu",
+    "pass": true,
+    "metrics": {
+      "width": 430,
+      "height": 932,
+      "documentWidth": 430,
+      "bodyWidth": 430,
+      "scrollHeight": 2187,
+      "scrollY": 744,
+      "card": {
+        "left": 16,
+        "right": 414,
+        "top": 280.7,
+        "bottom": 803.1,
+        "width": 398,
+        "height": 522.4
+      },
+      "number": {
+        "left": 33,
+        "right": 397,
+        "top": 528.1,
+        "bottom": 572.1,
+        "width": 364,
+        "height": 44
+      },
+      "date": {
+        "left": 33,
+        "right": 397,
+        "top": 605.1,
+        "bottom": 649.1,
+        "width": 364,
+        "height": 44
+      },
+      "submit": {
+        "left": 33,
+        "right": 171.7,
+        "top": 742.1,
+        "bottom": 786.1,
+        "width": 138.7,
+        "height": 44
+      },
+      "nav": {
+        "left": 0,
+        "right": 430,
+        "top": 872,
+        "bottom": 932,
+        "width": 430,
+        "height": 60
+      },
+      "dateValue": "2026-12-10",
+      "amountValue": "35000",
+      "numberInsideCard": true,
+      "dateInsideCard": true,
+      "submitInsideCard": true,
+      "submitCoveredByNav": false,
+      "horizontalOverflow": false
+    },
+    "consoleErrors": [],
+    "screenshot": "D:/MyLife/reports/phase3.1-responsive/430x932-expense.png"
+  },
+  {
+    "viewport": {
+      "width": 430,
+      "height": 932
+    },
+    "type": "Thu nhập",
+    "pass": true,
+    "metrics": {
+      "width": 430,
+      "height": 932,
+      "documentWidth": 430,
+      "bodyWidth": 430,
+      "scrollHeight": 2187,
+      "scrollY": 824,
+      "card": {
+        "left": 16,
+        "right": 414,
+        "top": 200.7,
+        "bottom": 723.1,
+        "width": 398,
+        "height": 522.4
+      },
+      "number": {
+        "left": 33,
+        "right": 397,
+        "top": 448.1,
+        "bottom": 492.1,
+        "width": 364,
+        "height": 44
+      },
+      "date": {
+        "left": 33,
+        "right": 397,
+        "top": 525.1,
+        "bottom": 569.1,
+        "width": 364,
+        "height": 44
+      },
+      "submit": {
+        "left": 33,
+        "right": 174.9,
+        "top": 662.1,
+        "bottom": 706.1,
+        "width": 141.9,
+        "height": 44
+      },
+      "nav": {
+        "left": 0,
+        "right": 430,
+        "top": 872,
+        "bottom": 932,
+        "width": 430,
+        "height": 60
+      },
+      "dateValue": "2026-12-10",
+      "amountValue": "35000",
+      "numberInsideCard": true,
+      "dateInsideCard": true,
+      "submitInsideCard": true,
+      "submitCoveredByNav": false,
+      "horizontalOverflow": false
+    },
+    "consoleErrors": [],
+    "screenshot": "D:/MyLife/reports/phase3.1-responsive/430x932-income.png"
+  },
+  {
+    "viewport": {
+      "width": 430,
+      "height": 932
+    },
+    "type": "Chuyển ví",
+    "pass": true,
+    "metrics": {
+      "width": 430,
+      "height": 932,
+      "documentWidth": 430,
+      "bodyWidth": 430,
+      "scrollHeight": 2257,
+      "scrollY": 904,
+      "card": {
+        "left": 16,
+        "right": 414,
+        "top": 120.7,
+        "bottom": 713.5,
+        "width": 398,
+        "height": 592.8
+      },
+      "number": {
+        "left": 33,
+        "right": 397,
+        "top": 438.5,
+        "bottom": 482.5,
+        "width": 364,
+        "height": 44
+      },
+      "date": {
+        "left": 33,
+        "right": 397,
+        "top": 515.5,
+        "bottom": 559.5,
+        "width": 364,
+        "height": 44
+      },
+      "submit": {
+        "left": 33,
+        "right": 216,
+        "top": 652.5,
+        "bottom": 696.5,
+        "width": 183,
+        "height": 44
+      },
+      "nav": {
+        "left": 0,
+        "right": 430,
+        "top": 872,
+        "bottom": 932,
+        "width": 430,
+        "height": 60
+      },
+      "dateValue": "2026-12-10",
+      "amountValue": "35000",
+      "numberInsideCard": true,
+      "dateInsideCard": true,
+      "submitInsideCard": true,
+      "submitCoveredByNav": false,
+      "horizontalOverflow": false
+    },
+    "consoleErrors": [],
+    "screenshot": "D:/MyLife/reports/phase3.1-responsive/430x932-transfer.png"
+  }
+]

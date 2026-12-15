@@ -1,0 +1,353 @@
+/* ==========================================================================
+   MyLife – Personal OS | Core Design Tokens & Global Reset (Milestone 0.1)
+   ========================================================================== */
+
+:root {
+  /* Typography Tokens - Hệ thống font gốc của iOS / Windows, không tải font ngoài */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI',
+    Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;     /* 12px */
+  --text-sm: 0.875rem;    /* 14px */
+  --text-base: 1rem;      /* 16px - Chống tự động phóng to ô nhập trên iOS Safari */
+  --text-lg: 1.125rem;    /* 18px */
+  --text-xl: 1.375rem;    /* 22px */
+  --text-2xl: 1.625rem;   /* 26px */
+
+  /* Spacing Tokens */
+  --space-1: 0.25rem;     /* 4px */
+  --space-2: 0.5rem;      /* 8px */
+  --space-3: 0.75rem;     /* 12px */
+  --space-4: 1rem;        /* 16px */
+  --space-5: 1.25rem;     /* 20px */
+  --space-6: 1.5rem;      /* 24px */
+  --space-8: 2rem;        /* 32px */
+
+  /* Radius & Touch Target Tokens */
+  --radius-sm: 0.5rem;    /* 8px */
+  --radius-md: 0.75rem;   /* 12px */
+  --radius-lg: 1rem;      /* 16px */
+  --radius-xl: 1.25rem;   /* 20px */
+  --radius-full: 9999px;
+  --touch-target-min: 2.75rem; /* 44px - Chuẩn Apple HIG cho iPhone */
+
+  /* Layout & iOS Safe Area Tokens */
+  --app-max-width: 430px; /* Kích thước chuẩn màn hình dọc iPhone Pro Max */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Default Theme: Light (Giao diện Sáng) */
+  --bg-backdrop: #e2e8f0;
+  --bg-app: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #f1f5f9;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06),
+    0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-shell: 0 12px 32px rgba(15, 23, 42, 0.12);
+
+  /* Default Accent: Indigo */
+  --accent-primary: #4f46e5;
+  --accent-primary-hover: #4338ca;
+  --accent-solid-bg: #4f46e5;
+  --accent-solid-bg-hover: #4338ca;
+  --accent-solid-text: #ffffff;
+  --accent-text: #4338ca;
+  --accent-soft: #eef2ff;
+  --accent-border: #c7d2fe;
+  --accent-contrast: #ffffff;
+
+  /* Status Colors (Luôn đi kèm nhãn văn bản/biểu tượng, không chỉ dựa vào màu) */
+  --status-ok-bg: #ecfdf5;
+  --status-ok-text: #065f46;
+  --status-ok-border: #a7f3d0;
+  --danger-bg: rgba(225, 29, 72, 0.08);
+  --danger-text: #be123c;
+  --danger-border: rgba(225, 29, 72, 0.35);
+  --danger-solid: #e11d48;
+  --warning-bg: rgba(245, 158, 11, 0.14);
+  --warning-text: #92400e;
+  --warning-border: rgba(217, 119, 6, 0.4);
+  --income-text: #047857;
+  --savings-text: #0e7490;
+
+  color-scheme: light;
+}
+
+/* Giao diện Tối tự động theo hệ thống khi chưa chọn thủ công */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg-backdrop: #020617;
+    --bg-app: #0f172a;
+    --bg-surface: #1e293b;
+    --bg-surface-subtle: #162032;
+    --text-primary: #f8fafc;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+    --border-subtle: #334155;
+    --border-strong: #475569;
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35);
+    --shadow-shell: 0 16px 40px rgba(0, 0, 0, 0.6);
+
+    --accent-primary: #818cf8;
+    --accent-primary-hover: #a5b4fc;
+    --accent-solid-bg: #4f46e5;
+    --accent-solid-bg-hover: #4338ca;
+    --accent-solid-text: #ffffff;
+    --accent-text: #c4bfff;
+    --accent-soft: rgba(99, 102, 241, 0.16);
+    --accent-border: rgba(129, 140, 248, 0.4);
+    --accent-contrast: #ffffff;
+
+    --status-ok-bg: rgba(16, 185, 129, 0.15);
+    --status-ok-text: #6ee7b7;
+    --status-ok-border: rgba(16, 185, 129, 0.35);
+    --danger-bg: rgba(244, 63, 94, 0.15);
+    --danger-text: #fda4af;
+    --danger-border: rgba(251, 113, 133, 0.4);
+    --danger-solid: #e11d48;
+    --warning-bg: rgba(245, 158, 11, 0.16);
+    --warning-text: #fcd34d;
+    --warning-border: rgba(251, 191, 36, 0.38);
+    --income-text: #6ee7b7;
+    --savings-text: #67e8f9;
+
+    color-scheme: dark;
+  }
+}
+
+/* Giao diện Tối khi chọn trực tiếp */
+:root[data-theme='dark'] {
+  --bg-backdrop: #0b0b18;
+  --bg-app: #11111f;
+  --bg-surface: #191a2b;
+  --bg-surface-subtle: #202034;
+  --text-primary: #f5f3fb;
+  --text-secondary: #c6c3d4;
+  --text-muted: #9693aa;
+  --border-subtle: #302f47;
+  --border-strong: #48445f;
+  --shadow-card: 0 8px 24px rgba(5, 5, 16, 0.24);
+  --shadow-shell: 0 18px 48px rgba(5, 5, 16, 0.48);
+
+  --accent-primary: #8c82ed;
+  --accent-primary-hover: #a39af7;
+  --accent-solid-bg: #4f46e5;
+  --accent-solid-bg-hover: #4338ca;
+  --accent-solid-text: #ffffff;
+  --accent-text: #c4bfff;
+  --accent-soft: rgba(140, 130, 237, 0.16);
+  --accent-border: rgba(180, 171, 255, 0.44);
+  --accent-contrast: #ffffff;
+
+  --status-ok-bg: rgba(16, 185, 129, 0.15);
+  --status-ok-text: #6ee7b7;
+  --status-ok-border: rgba(16, 185, 129, 0.35);
+  --danger-bg: rgba(244, 63, 94, 0.15);
+  --danger-text: #fda4af;
+  --danger-border: rgba(251, 113, 133, 0.4);
+  --danger-solid: #e11d48;
+  --warning-bg: rgba(245, 158, 11, 0.16);
+  --warning-text: #fcd34d;
+  --warning-border: rgba(251, 191, 36, 0.38);
+  --income-text: #6ee7b7;
+  --savings-text: #67e8f9;
+
+  color-scheme: dark;
+}
+
+/* ==========================================================================
+   Accent Color Tokens (Biến màu nhấn tách riêng nền nút đặc và chữ)
+   ========================================================================== */
+
+:root[data-accent='emerald'] {
+  --accent-primary: #059669;
+  --accent-primary-hover: #047857;
+  --accent-solid-bg: #047857;
+  --accent-solid-bg-hover: #065f46;
+  --accent-solid-text: #ffffff;
+  --accent-text: #047857;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --accent-border: rgba(16, 185, 129, 0.4);
+}
+
+:root[data-accent='rose'] {
+  --accent-primary: #e11d48;
+  --accent-primary-hover: #be123c;
+  --accent-solid-bg: #be123c;
+  --accent-solid-bg-hover: #9f1239;
+  --accent-solid-text: #ffffff;
+  --accent-text: #be123c;
+  --accent-soft: rgba(244, 63, 94, 0.14);
+  --accent-border: rgba(244, 63, 94, 0.4);
+}
+
+:root[data-accent='amber'] {
+  --accent-primary: #b45309;
+  --accent-primary-hover: #92400e;
+  --accent-solid-bg: #b45309;
+  --accent-solid-bg-hover: #92400e;
+  --accent-solid-text: #ffffff;
+  --accent-text: #92400e;
+  --accent-soft: rgba(245, 158, 11, 0.15);
+  --accent-border: rgba(245, 158, 11, 0.42);
+}
+
+:root[data-accent='sky'] {
+  --accent-primary: #0284c7;
+  --accent-primary-hover: #0369a1;
+  --accent-solid-bg: #0369a1;
+  --accent-solid-bg-hover: #075985;
+  --accent-solid-text: #ffffff;
+  --accent-text: #0369a1;
+  --accent-soft: rgba(14, 165, 233, 0.14);
+  --accent-border: rgba(14, 165, 233, 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light'])[data-accent='emerald'] {
+    --accent-primary: #34d399;
+    --accent-primary-hover: #6ee7b7;
+    --accent-text: #6ee7b7;
+  }
+  :root:not([data-theme='light'])[data-accent='rose'] {
+    --accent-primary: #fb7185;
+    --accent-primary-hover: #fda4af;
+    --accent-text: #fda4af;
+  }
+  :root:not([data-theme='light'])[data-accent='amber'] {
+    --accent-primary: #fbbf24;
+    --accent-primary-hover: #fcd34d;
+    --accent-text: #fcd34d;
+  }
+  :root:not([data-theme='light'])[data-accent='sky'] {
+    --accent-primary: #38bdf8;
+    --accent-primary-hover: #7dd3fc;
+    --accent-text: #7dd3fc;
+  }
+}
+
+:root[data-theme='dark'][data-accent='emerald'] {
+  --accent-primary: #34d399;
+  --accent-primary-hover: #6ee7b7;
+  --accent-text: #6ee7b7;
+}
+
+:root[data-theme='dark'][data-accent='rose'] {
+  --accent-primary: #fb7185;
+  --accent-primary-hover: #fda4af;
+  --accent-text: #fda4af;
+}
+
+:root[data-theme='dark'][data-accent='amber'] {
+  --accent-primary: #fbbf24;
+  --accent-primary-hover: #fcd34d;
+  --accent-text: #fcd34d;
+}
+
+:root[data-theme='dark'][data-accent='sky'] {
+  --accent-primary: #38bdf8;
+  --accent-primary-hover: #7dd3fc;
+  --accent-text: #7dd3fc;
+}
+
+/* ==========================================================================
+   CSS Reset & Accessibility Foundation
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  background-color: var(--bg-backdrop);
+  color: var(--text-primary);
+  scroll-padding-top: calc(var(--safe-top) + 5rem);
+  scroll-padding-bottom: calc(var(--safe-bottom) + 5.5rem);
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--bg-backdrop);
+  color: var(--text-primary);
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  justify-content: center;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: none;
+}
+
+/* Hỗ trợ điều hướng bàn phím rõ ràng (Keyboard Accessibility) */
+:focus-visible {
+  outline: 3px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea,
+a,
+summary,
+[tabindex],
+section[id],
+h1,
+h2,
+h3 {
+  scroll-margin-top: calc(var(--safe-top) + 5.25rem);
+  scroll-margin-bottom: calc(var(--safe-bottom) + 5.5rem);
+}
+
+/* Nút bỏ qua điều hướng cho người dùng bàn phím / trình đọc màn hình */
+.skip-link {
+  position: absolute;
+  top: -100px;
+  left: var(--space-4);
+  z-index: 100;
+  padding: var(--space-2) var(--space-4);
+  background-color: var(--accent-solid-bg);
+  color: var(--accent-solid-text);
+  font-weight: 600;
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus-visible {
+  top: var(--space-3);
+}
+

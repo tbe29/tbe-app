@@ -1,0 +1,40 @@
+
+> mylife@0.0.0 test
+> vitest run
+
+
+ RUN  v5.1.2 D:/MyLife
+
+ ❯ tests/phase4-independent.test.ts (8 tests | 1 failed) 3950ms
+   × Finance self-test uses its own disposable IndexedDB fixture 3915ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/phase4-independent.test.ts > Finance self-test uses its own disposable IndexedDB fixture
+AssertionError: window.addEventListener is not a function
+
+false !== true
+
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/phase4-independent.test.ts:67:10
+     65|   globalThis.window = globalThis
+     66|   const report = await runFinanceSelfTest()
+     67|   assert.equal(report.allPassed, true, report.results.filter((item) =>…
+       |          ^
+     68|   assert.equal(report.passedCount, report.totalCount)
+     69| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 passed (8)
+   Start at  18:42:21
+   Duration  4.98s (tests 91%, setup 5%, transform 2%, import 1%)
+
