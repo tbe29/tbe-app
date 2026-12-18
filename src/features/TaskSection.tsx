@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useVault } from '../app/vaultContextInstance'
 import type { TaskItem } from '../types/models'
 import { getLocalDateKey as localDateString } from '../utils/dateKey'
 import { focusAndScrollField } from '../utils/focusField'
+import {
+  countTaskBuckets,
+  filterTasks,
+  type TaskFilterMode,
+} from './moduleFilters'
 import {
   createTask,
   deleteTask,
@@ -37,6 +42,8 @@ export function TaskSection() {
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [statusFilter, setStatusFilter] = useState<TaskFilterMode>('all')
+  const [searchQuery, setSearchQuery] = useState('')
 
   const reloadTasks = useCallback(async () => {
     if (!vaultKey) return
@@ -276,6 +283,15 @@ export function TaskSection() {
 
   const today = localDateString()
   const openCount = tasks.filter((task) => !task.completed).length
+  const filteredTasks = useMemo(
+    () =>
+      filterTasks(tasks, {
+        filter: statusFilter,
+        query: searchQuery,
+        todayKey: today,
+      }),
+    [tasks, statusFilter, searchQuery, today]
+  )
 
   return (
     <section className="surface-card" aria-labelledby="tasks-heading">
@@ -363,6 +379,54 @@ export function TaskSection() {
           {error && <div className="vault-error-banner" role="alert">{error}</div>}
           {notice && <div className="vault-info-banner" role="status">{notice}</div>}
 
+          {!isLoading && tasks.length > 0 && (() => {
+            const buckets = countTaskBuckets(tasks, today)
+            const filterOptions: Array<{ id: TaskFilterMode; label: string; count: number }> = [
+              { id: 'all', label: 'Tất cả', count: buckets.all },
+              { id: 'active', label: 'Chưa xong', count: buckets.active },
+              { id: 'overdue', label: 'Quá hạn', count: buckets.overdue },
+              { id: 'completed', label: 'Đã xong', count: buckets.completed },
+            ]
+            return (
+              <div className="module-toolbar">
+                <div className="module-search-wrap">
+                  <input
+                    type="search"
+                    className="form-input module-search-input"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="Tìm công việc hoặc ghi chú…"
+                    aria-label="Tìm công việc"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      className="module-search-clear"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Xóa từ khóa tìm kiếm"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+                <div className="filter-chip-row" role="group" aria-label="Lọc trạng thái công việc">
+                  {filterOptions.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="filter-chip"
+                      aria-pressed={statusFilter === opt.id}
+                      onClick={() => setStatusFilter(opt.id)}
+                    >
+                      <span>{opt.label}</span>
+                      <span className="filter-chip-count">{opt.count}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          })()}
+
           {isLoading ? (
             <p className="brand-subtitle" aria-live="polite">Đang tải công việc…</p>
           ) : tasks.length === 0 ? (
@@ -370,9 +434,24 @@ export function TaskSection() {
               <span className="module-item-name">Chưa có công việc</span>
               <span className="module-item-desc">Bấm “+ Thêm việc” ở góc trên để tạo việc đầu tiên.</span>
             </div>
+          ) : filteredTasks.length === 0 ? (
+            <div className="journal-empty-state">
+              <span className="module-item-name">Không tìm thấy công việc phù hợp</span>
+              <span className="module-item-desc">Thử đổi bộ lọc hoặc xóa từ khóa tìm kiếm.</span>
+              <button
+                type="button"
+                className="theme-toggle-btn"
+                onClick={() => {
+                  setStatusFilter('all')
+                  setSearchQuery('')
+                }}
+              >
+                Hiện tất cả công việc
+              </button>
+            </div>
           ) : (
             <ul className="task-list">
-              {tasks.map((task) => {
+              {filteredTasks.map((task) => {
                 const isOverdue = !task.completed && task.dueDate !== undefined && task.dueDate < today
                 return (
                   <li key={task.id} className="task-item">

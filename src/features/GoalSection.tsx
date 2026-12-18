@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useVault } from '../app/vaultContextInstance'
 import type { GoalItem, GoalMilestone } from '../types/models'
+import { getLocalDateKey } from '../utils/dateKey'
 import { focusAndScrollField } from '../utils/focusField'
 import {
   createGoal,
@@ -9,6 +10,12 @@ import {
   listGoalsWithEnvelopeMeta,
   updateGoal,
 } from './goalService'
+import {
+  filterGoals,
+  getGoalDeadlineStatus,
+  isGoalCompleted,
+  type GoalFilterMode,
+} from './moduleFilters'
 import { MutationConflictError } from './mutationGuard'
 
 function formatDate(value: string): string {
@@ -35,6 +42,17 @@ export function GoalSection() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [goalFilter, setGoalFilter] = useState<GoalFilterMode>('all')
+
+  const todayKey = getLocalDateKey(new Date())
+  const filteredGoals = useMemo(
+    () => filterGoals(goals, { filter: goalFilter }),
+    [goals, goalFilter]
+  )
+  const completedGoalsCount = useMemo(
+    () => goals.filter((goal) => isGoalCompleted(goal)).length,
+    [goals]
+  )
 
   const reload = useCallback(async () => {
     if (!vaultKey) return
@@ -269,15 +287,67 @@ export function GoalSection() {
       ) : (
         <>
           {error && <div className="vault-error-banner" role="alert">{error}</div>}{notice && <div className="vault-info-banner" role="status">{notice}</div>}
-          {loading ? <p className="brand-subtitle" aria-live="polite">Đang tải mục tiêu…</p> : goals.length === 0 ? <div className="journal-empty-state"><span className="module-item-name">Chưa có mục tiêu</span><span className="module-item-desc">Bấm “+ Thêm mục tiêu” ở góc trên để bắt đầu.</span></div> : (
-            <ul className="goal-list">{goals.map((goal) => {
+          {!loading && goals.length > 0 && (
+            <div className="module-toolbar">
+              <div className="filter-chip-row" role="group" aria-label="Lọc mục tiêu">
+                <button
+                  type="button"
+                  className="filter-chip"
+                  aria-pressed={goalFilter === 'all'}
+                  onClick={() => setGoalFilter('all')}
+                >
+                  <span>Tất cả</span>
+                  <span className="filter-chip-count">{goals.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className="filter-chip"
+                  aria-pressed={goalFilter === 'in_progress'}
+                  onClick={() => setGoalFilter('in_progress')}
+                >
+                  <span>Đang thực hiện</span>
+                  <span className="filter-chip-count">{goals.length - completedGoalsCount}</span>
+                </button>
+                <button
+                  type="button"
+                  className="filter-chip"
+                  aria-pressed={goalFilter === 'completed'}
+                  onClick={() => setGoalFilter('completed')}
+                >
+                  <span>Đã đạt 100%</span>
+                  <span className="filter-chip-count">{completedGoalsCount}</span>
+                </button>
+              </div>
+            </div>
+          )}
+          {loading ? <p className="brand-subtitle" aria-live="polite">Đang tải mục tiêu…</p> : goals.length === 0 ? <div className="journal-empty-state"><span className="module-item-name">Chưa có mục tiêu</span><span className="module-item-desc">Bấm “+ Thêm mục tiêu” ở góc trên để bắt đầu.</span></div> : filteredGoals.length === 0 ? <div className="journal-empty-state"><span className="module-item-name">Không có mục tiêu trong nhóm này</span><button type="button" className="theme-toggle-btn" onClick={() => setGoalFilter('all')}>Xem tất cả mục tiêu</button></div> : (
+            <ul className="goal-list">{filteredGoals.map((goal) => {
               const done = goal.milestones.filter((item) => item.completed).length
               const percent = goal.milestones.length ? Math.round(done / goal.milestones.length * 100) : 0
+              const completed = isGoalCompleted(goal)
+              const deadline = getGoalDeadlineStatus(goal.targetDate, completed, todayKey)
               return <li key={goal.id} className="goal-item">
-                <div className="card-header"><h3 className="module-item-name">{goal.title}</h3><span className="phase-tag">{goal.milestones.length ? `${done}/${goal.milestones.length} mốc · ${percent}%` : 'Chưa có mốc'}</span></div>
+                <div className="card-header"><h3 className="module-item-name">{goal.title}</h3><span className={completed ? 'status-pill' : 'phase-tag'}>{goal.milestones.length ? `${done}/${goal.milestones.length} mốc · ${percent}%` : 'Chưa có mốc'}</span></div>
                 {goal.notes && <p className="task-notes-preview">{goal.notes}</p>}
                 <div className="goal-progress-track" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={`Tiến độ ${goal.title}`}><span style={{ width: `${percent}%` }} /></div>
-                {goal.targetDate && <span className="task-due">Ngày đích · {formatDate(goal.targetDate)}</span>}
+                {goal.targetDate && (
+                  <div className="goal-deadline-row">
+                    <span className="task-due">Ngày đích · {formatDate(goal.targetDate)}</span>
+                    {deadline && (
+                      <span
+                        className={
+                          deadline.kind === 'overdue'
+                            ? 'task-due task-due-overdue'
+                            : deadline.kind === 'today' || deadline.kind === 'soon'
+                              ? 'goal-deadline-soon'
+                              : 'task-due'
+                        }
+                      >
+                        {deadline.label}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {goal.milestones.length > 0 && <ul className="goal-milestone-list">{goal.milestones.map((milestone) => <li key={milestone.id}><label className="task-check-row"><input className="task-checkbox" type="checkbox" checked={milestone.completed} onChange={() => toggleMilestone(goal, milestone.id)} disabled={saving} /><span className={milestone.completed ? 'task-title task-title-completed' : 'task-title'}>{milestone.title}</span></label></li>)}</ul>}
                 <div className="selftest-button-row"><button type="button" className="theme-toggle-btn" onClick={() => edit(goal)} disabled={saving}>Sửa</button><button type="button" className="journal-danger-outline-btn" onClick={() => setDeleteId(deleteId === goal.id ? null : goal.id)} disabled={saving}>Xóa</button></div>
                 {deleteId === goal.id && <div className="journal-delete-confirm" role="alertdialog" aria-label="Xác nhận xóa mục tiêu"><span className="module-item-desc">Xóa mục tiêu này và các mốc tiến độ?</span><div className="selftest-button-row"><button type="button" className="journal-danger-btn" onClick={() => void remove(goal.id)} disabled={saving}>Xóa mục tiêu</button><button type="button" className="theme-toggle-btn" onClick={() => setDeleteId(null)} disabled={saving}>Giữ lại</button></div></div>}

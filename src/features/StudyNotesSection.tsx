@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useVault } from '../app/vaultContextInstance'
 import type { StudyNote } from '../types/models'
 import { focusAndScrollField } from '../utils/focusField'
+import { extractUniqueSubjects, filterStudyNotes } from './moduleFilters'
 import {
   createStudyNote,
   deleteStudyNote,
@@ -32,6 +33,18 @@ export function StudyNotesSection() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [selectedSubject, setSelectedSubject] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
+
+  const subjects = useMemo(() => extractUniqueSubjects(notes), [notes])
+  const filteredNotes = useMemo(
+    () =>
+      filterStudyNotes(notes, {
+        subject: selectedSubject,
+        query: searchQuery,
+      }),
+    [notes, selectedSubject, searchQuery]
+  )
 
   const reload = useCallback(async () => {
     if (!vaultKey) return
@@ -210,8 +223,56 @@ export function StudyNotesSection() {
       ) : (
         <>
           {error && <div className="vault-error-banner" role="alert">{error}</div>}{notice && <div className="vault-info-banner" role="status">{notice}</div>}
-          {loading ? <p className="brand-subtitle" aria-live="polite">Đang tải ghi chú…</p> : notes.length === 0 ? <div className="journal-empty-state"><span className="module-item-name">Chưa có ghi chú học tập</span><span className="module-item-desc">Bấm “+ Thêm ghi chú” ở góc trên để lưu ghi chú đầu tiên.</span></div> : (
-            <ul className="study-note-list">{notes.map((note) => {
+          {!loading && notes.length > 0 && (
+            <div className="module-toolbar">
+              <div className="module-search-wrap">
+                <input
+                  type="search"
+                  className="form-input module-search-input"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Tìm ghi chú theo tiêu đề, môn học hoặc nội dung…"
+                  aria-label="Tìm ghi chú học tập"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="module-search-clear"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              {subjects.length > 0 && (
+                <div className="filter-chip-row" role="group" aria-label="Lọc theo môn học">
+                  <button
+                    type="button"
+                    className="filter-chip"
+                    aria-pressed={selectedSubject === ''}
+                    onClick={() => setSelectedSubject('')}
+                  >
+                    <span>Tất cả môn</span>
+                    <span className="filter-chip-count">{notes.length}</span>
+                  </button>
+                  {subjects.map((subj) => (
+                    <button
+                      key={subj}
+                      type="button"
+                      className="filter-chip"
+                      aria-pressed={selectedSubject === subj}
+                      onClick={() => setSelectedSubject(selectedSubject === subj ? '' : subj)}
+                    >
+                      <span>{subj}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {loading ? <p className="brand-subtitle" aria-live="polite">Đang tải ghi chú…</p> : notes.length === 0 ? <div className="journal-empty-state"><span className="module-item-name">Chưa có ghi chú học tập</span><span className="module-item-desc">Bấm “+ Thêm ghi chú” ở góc trên để lưu ghi chú đầu tiên.</span></div> : filteredNotes.length === 0 ? <div className="journal-empty-state"><span className="module-item-name">Không có ghi chú phù hợp</span><span className="module-item-desc">Thử đổi môn học hoặc xóa từ khóa tìm kiếm.</span><button type="button" className="theme-toggle-btn" onClick={() => { setSelectedSubject(''); setSearchQuery('') }}>Hiện tất cả ghi chú</button></div> : (
+            <ul className="study-note-list">{filteredNotes.map((note) => {
               const canExpand = isLongNote(note.content)
               const expanded = Boolean(expandedIds[note.id])
               return <li key={note.id} className="study-note-item">

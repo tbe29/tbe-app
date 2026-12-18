@@ -5,6 +5,7 @@ import { getLocalDateKey as localDateKey } from '../utils/dateKey'
 import { listFinanceRecords, summarizeMonthlyFinance } from './financeService'
 import { listGoals } from './goalService'
 import { listHabits } from './habitService'
+import { resolveLocalHabitStartKey } from './moduleFilters'
 import { listTasks } from './taskService'
 
 function currentMonthKey(): string {
@@ -22,7 +23,7 @@ function countHabitSchedule(habits: HabitItem[], month: string): { planned: numb
   let planned = 0
   let completed = 0
   for (const habit of habits) {
-    const habitStartKey = habit.createdAt.slice(0, 10)
+    const habitStartKey = resolveLocalHabitStartKey(habit.createdAt)
     const firstRelevant = habitStartKey > localDateKey(first) ? new Date(`${habitStartKey}T12:00:00`) : first
     for (let day = new Date(firstRelevant); day <= cap; day.setDate(day.getDate() + 1)) {
       if (!habit.activeDays.includes(day.getDay())) continue

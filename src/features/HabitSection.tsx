@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useVault } from '../app/vaultContextInstance'
 import { useLocalClock } from '../hooks/useLocalClock'
 import type { HabitItem } from '../types/models'
 import { getLocalDateKey as localDateString } from '../utils/dateKey'
 import { focusAndScrollField } from '../utils/focusField'
 import {
+  computeHabitStats,
   createHabit,
   deleteHabit,
   listHabitsWithEnvelopeMeta,
   toggleHabitDate,
   updateHabit,
 } from './habitService'
+import type { HabitFilterMode } from './moduleFilters'
 import { MutationConflictError } from './mutationGuard'
 
 const WEEKDAYS = [
@@ -47,6 +49,7 @@ export function HabitSection() {
   const [editingGeneration, setEditingGeneration] = useState<number | undefined>(undefined)
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [habitFilter, setHabitFilter] = useState<HabitFilterMode>('all')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -259,9 +262,16 @@ export function HabitSection() {
     setSaving(false)
   }
 
-  const scheduledToday = (habit: HabitItem) => habit.activeDays.includes(todayWeekday)
+  const scheduledToday = useCallback(
+    (habit: HabitItem) => habit.activeDays.includes(todayWeekday),
+    [todayWeekday]
+  )
   const todayCount = habits.filter((habit) => scheduledToday(habit)).length
   const doneToday = habits.filter((habit) => scheduledToday(habit) && habit.completedDates.includes(today)).length
+  const visibleHabits = useMemo(
+    () => (habitFilter === 'today' ? habits.filter((habit) => scheduledToday(habit)) : habits),
+    [habitFilter, habits, scheduledToday]
+  )
 
   return (
     <section className="surface-card" aria-labelledby="habits-heading">
@@ -290,12 +300,46 @@ export function HabitSection() {
       ) : (
         <>
           {error && <div className="vault-error-banner" role="alert">{error}</div>}{notice && <div className="vault-info-banner" role="status">{notice}</div>}
-          {loading ? <p className="brand-subtitle" aria-live="polite">Đang tải thói quen…</p> : habits.length === 0 ? <div className="journal-empty-state"><span className="module-item-name">Chưa có thói quen</span><span className="module-item-desc">Bấm “+ Thêm thói quen” ở góc trên để bắt đầu.</span></div> : (
-            <ul className="habit-list">{habits.map((habit) => {
+          {!loading && habits.length > 0 && (
+            <div className="module-toolbar">
+              <div className="filter-chip-row" role="group" aria-label="Lọc danh sách thói quen">
+                <button
+                  type="button"
+                  className="filter-chip"
+                  aria-pressed={habitFilter === 'all'}
+                  onClick={() => setHabitFilter('all')}
+                >
+                  <span>Tất cả</span>
+                  <span className="filter-chip-count">{habits.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className="filter-chip"
+                  aria-pressed={habitFilter === 'today'}
+                  onClick={() => setHabitFilter('today')}
+                >
+                  <span>Lịch hôm nay</span>
+                  <span className="filter-chip-count">{todayCount}</span>
+                </button>
+              </div>
+            </div>
+          )}
+          {loading ? <p className="brand-subtitle" aria-live="polite">Đang tải thói quen…</p> : habits.length === 0 ? <div className="journal-empty-state"><span className="module-item-name">Chưa có thói quen</span><span className="module-item-desc">Bấm “+ Thêm thói quen” ở góc trên để bắt đầu.</span></div> : visibleHabits.length === 0 ? <div className="journal-empty-state"><span className="module-item-name">Hôm nay là ngày nghỉ</span><span className="module-item-desc">Không có thói quen nào được đặt lịch cho hôm nay.</span><button type="button" className="theme-toggle-btn" onClick={() => setHabitFilter('all')}>Xem tất cả thói quen</button></div> : (
+            <ul className="habit-list">{visibleHabits.map((habit) => {
               const isScheduled = scheduledToday(habit)
               const isDone = habit.completedDates.includes(today)
+              const stats = computeHabitStats(habit, today)
               return <li key={habit.id} className="habit-item">
                 <div className="habit-item-heading"><div><h3 className="module-item-name">{habit.title}</h3><span className="module-item-desc">{WEEKDAYS.filter((day) => habit.activeDays.includes(day.id)).map((day) => day.short).join(' · ')}</span></div><span className={isDone ? 'status-pill' : 'phase-tag'}>{isDone ? 'Đã xong hôm nay' : isScheduled ? 'Hôm nay' : 'Ngày nghỉ'}</span></div>
+                <div className="habit-streak-row" aria-label={`Chuỗi hiện tại ${stats.currentStreak} ngày, kỷ lục ${stats.longestStreak} ngày, tổng ${stats.totalCompleted} lần hoàn thành`}>
+                  <span className={stats.currentStreak > 0 ? 'habit-streak-badge habit-streak-active' : 'habit-streak-badge'}>
+                    🔥 Chuỗi {stats.currentStreak} ngày
+                  </span>
+                  {stats.longestStreak > 0 && (
+                    <span className="habit-streak-meta">Kỷ lục {stats.longestStreak}</span>
+                  )}
+                  <span className="habit-streak-meta">Tổng {stats.totalCompleted} ngày</span>
+                </div>
                 <div className="habit-week-history" aria-label={`Lịch sử 7 ngày của ${habit.title}`}>{days.map((date) => {
                   const done = habit.completedDates.includes(date)
                   const weekday = new Date(`${date}T12:00:00`).getDay()

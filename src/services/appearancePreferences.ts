@@ -10,7 +10,7 @@ export const APPEARANCE_PREFERENCE_KEY = 'mylife.appearance.v1'
 const APP_SETTINGS_RECORD_ID = 'app_settings'
 const VERSION = 1
 const themes = new Set<ThemeChoice>(['light', 'dark'])
-const accents = new Set<AccentChoice>(['indigo', 'emerald', 'rose', 'amber', 'sky'])
+const accents = new Set<AccentChoice>(['indigo', 'violet', 'emerald', 'rose', 'amber', 'sky'])
 
 export interface AppearancePreferences {
   theme: ThemeChoice

@@ -167,22 +167,35 @@ function AppearancePanel({
         Chọn chế độ sáng/tối và màu nhấn chủ đạo. Thay đổi có hiệu lực ngay lập tức.
       </p>
 
-      {/* Theme toggle */}
-      <div className="appearance-row">
-        <span className="form-label">Chế độ hiển thị</span>
-        <button
-          type="button"
-          className="theme-toggle-btn"
-          onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-          aria-label={
-            theme === 'light'
-              ? 'Chuyển sang giao diện tối'
-              : 'Chuyển sang giao diện sáng'
-          }
+      {/* Theme mode selector */}
+      <div className="token-control-group">
+        <span className="token-label" id="settings-theme-label">
+          Chế độ hiển thị:
+        </span>
+        <div
+          className="accent-button-row"
+          role="group"
+          aria-labelledby="settings-theme-label"
         >
-          <span aria-hidden="true">{theme === 'light' ? '🌙' : '☀️'}</span>
-          <span>{theme === 'light' ? 'Chuyển sang Tối' : 'Chuyển sang Sáng'}</span>
-        </button>
+          <button
+            type="button"
+            className="accent-chip"
+            aria-pressed={theme === 'dark'}
+            onClick={() => setTheme('dark')}
+          >
+            <span aria-hidden="true">🌙</span>
+            <span>Tối (Dark)</span>
+          </button>
+          <button
+            type="button"
+            className="accent-chip"
+            aria-pressed={theme === 'light'}
+            onClick={() => setTheme('light')}
+          >
+            <span aria-hidden="true">☀️</span>
+            <span>Sáng (Light)</span>
+          </button>
+        </div>
       </div>
 
       {/* Accent colour */}

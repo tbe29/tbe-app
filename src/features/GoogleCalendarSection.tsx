@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useVault } from '../app/vaultContextInstance'
+import {
+  clearCalendarScheduleSnapshot,
+  loadCalendarScheduleSnapshot,
+  saveCalendarScheduleSnapshot,
+} from '../services/calendarSnapshotService'
 import {
   GoogleCalendarError,
   fetchCalendarEvents,
@@ -125,17 +131,30 @@ function formatEventStart(event: GoogleCalendarEvent): string {
   }).format(new Date(event.start.dateTime))
 }
 
+function formatSyncedTimestamp(iso: string | null): string | null {
+  if (!iso || Number.isNaN(Date.parse(iso))) return null
+  return new Intl.DateTimeFormat('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+  }).format(new Date(iso))
+}
+
 export function GoogleCalendarSection({
   onEventsChange,
   onConnectionChange,
   onSessionStatusChange,
 }: {
-  onEventsChange?: (events: GoogleCalendarEvent[]) => void
+  onEventsChange?: (events: GoogleCalendarEvent[], syncedAt?: string | null) => void
   onConnectionChange?: (connected: boolean) => void
   onSessionStatusChange?: (status: GoogleCalendarSessionStatus) => void
 }) {
+  const { vaultKey, vaultMeta, repository, refreshVaultState } = useVault()
   const [token, setToken] = useState<string | null>(null)
   const [expiresAt, setExpiresAt] = useState<number | null>(null)
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
+  const [hasEncryptedSnapshot, setHasEncryptedSnapshot] = useState(false)
   const [session, setSession] = useState<GoogleCalendarSessionSnapshot>({
     status: 'not_connected' as GoogleCalendarSessionStatus,
     events: [] as GoogleCalendarEvent[],
@@ -145,6 +164,7 @@ export function GoogleCalendarSection({
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const hydratedGenerationRef = useRef<number | null>(null)
   const { status: connectionStatus, events } = session
 
   const updateStatus = useCallback((status: GoogleCalendarSessionStatus) => {
@@ -152,6 +172,70 @@ export function GoogleCalendarSection({
     onSessionStatusChange?.(status)
     onConnectionChange?.(status === 'connected' || status === 'needs_reauthorization' || status === 'permission_error' || status === 'network_error' || status === 'calendar_unavailable')
   }, [onConnectionChange, onSessionStatusChange])
+
+  // Hydrate encrypted local read-only snapshot from Vault on unlock (no OAuth token stored).
+  useEffect(() => {
+    let cancelled = false
+    const activeGen = vaultMeta?.activeGeneration
+    if (!vaultKey || typeof activeGen !== 'number') return
+    if (token || hydratedGenerationRef.current === activeGen) return
+    hydratedGenerationRef.current = activeGen
+
+    void loadCalendarScheduleSnapshot({ vaultKey, repository })
+      .then((snapshot) => {
+        if (cancelled || !snapshot) return
+        setHasEncryptedSnapshot(true)
+        setLastSyncedAt(snapshot.syncedAt)
+        if (snapshot.events.length > 0) {
+          setSession({
+            status: 'needs_reauthorization',
+            events: snapshot.events,
+            selectedCalendarIds: snapshot.calendarIds,
+          })
+          onEventsChange?.(snapshot.events, snapshot.syncedAt)
+          onSessionStatusChange?.('needs_reauthorization')
+          onConnectionChange?.(true)
+        }
+      })
+      .catch(() => {
+        // Ignore corrupted or unavailable snapshot safely; live connect remains available.
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    vaultKey,
+    vaultMeta?.activeGeneration,
+    repository,
+    token,
+    onEventsChange,
+    onSessionStatusChange,
+    onConnectionChange,
+  ])
+
+  const persistSnapshotSafely = useCallback(
+    (nextEvents: GoogleCalendarEvent[], calendarIds: string[], syncedAt: string) => {
+      const generation = vaultMeta?.activeGeneration
+      if (!vaultKey || typeof generation !== 'number') return
+      void saveCalendarScheduleSnapshot({
+        vaultKey,
+        repository,
+        events: nextEvents,
+        calendarIds,
+        syncedAt,
+        expectedGeneration: generation,
+      })
+        .then(() => {
+          setHasEncryptedSnapshot(true)
+          return refreshVaultState()
+        })
+        .catch(() => {
+          // Live RAM events remain visible even if offline snapshot save is skipped.
+        })
+    },
+    [vaultKey, vaultMeta?.activeGeneration, repository, refreshVaultState]
+  )
 
   const expireSession = useCallback(() => {
     setToken(null)
@@ -187,10 +271,13 @@ export function GoogleCalendarSection({
           return authorization.token
         },
       })
+      const syncedAt = new Date().toISOString()
+      setLastSyncedAt(syncedAt)
       setSession((previous) => ({ ...previous, status: 'connected', events: nextEvents }))
-      onEventsChange?.(nextEvents)
+      onEventsChange?.(nextEvents, syncedAt)
       updateStatus('connected')
-      setNotice('Đã tải lịch chính trong 14 ngày tới. MyLife chỉ có quyền xem.')
+      persistSnapshotSafely(nextEvents, session.selectedCalendarIds, syncedAt)
+      setNotice('Đã tải lịch chính trong 14 ngày tới và lưu bản chụp mã hóa cục bộ để xem khi ngoại tuyến.')
     } catch (err) {
       if (err instanceof GoogleCalendarError) {
         setSession((previous) => retainSessionAfterCalendarError(previous, err))
@@ -220,10 +307,13 @@ export function GoogleCalendarSection({
     try {
       const nextEvents = await Promise.all(session.selectedCalendarIds.map((id) => fetchCalendarEvents(token, id)))
         .then((groups) => groups.flat())
+      const syncedAt = new Date().toISOString()
+      setLastSyncedAt(syncedAt)
       setSession((previous) => ({ ...previous, status: 'connected', events: nextEvents }))
-      onEventsChange?.(nextEvents)
+      onEventsChange?.(nextEvents, syncedAt)
       updateStatus('connected')
-      setNotice('Lịch Google đã được cập nhật.')
+      persistSnapshotSafely(nextEvents, session.selectedCalendarIds, syncedAt)
+      setNotice('Lịch Google đã được cập nhật và làm mới bản chụp ngoại tuyến.')
     } catch (err) {
       if (err instanceof GoogleCalendarError) {
         setSession((previous) => retainSessionAfterCalendarError(previous, err))
@@ -243,15 +333,35 @@ export function GoogleCalendarSection({
     const currentToken = token
     setToken(null)
     setExpiresAt(null)
+    setLastSyncedAt(null)
     setSession((previous) => ({ ...previous, status: 'disconnected', events: [] }))
-    onEventsChange?.([])
+    onEventsChange?.([], null)
     updateStatus('disconnected')
     setError(null)
-    setNotice('Đã ngắt kết nối lịch trong MyLife.')
+    setNotice('Đã ngắt kết nối lịch và xóa bản chụp ngoại tuyến trong Vault.')
     if (currentToken && window.google?.accounts.oauth2) {
       window.google.accounts.oauth2.revoke(currentToken)
     }
+    const generation = vaultMeta?.activeGeneration
+    if (vaultKey && typeof generation === 'number') {
+      void clearCalendarScheduleSnapshot({
+        vaultKey,
+        repository,
+        expectedGeneration: generation,
+      })
+        .then((deleted) => {
+          setHasEncryptedSnapshot(false)
+          if (deleted) return refreshVaultState()
+        })
+        .catch(() => {
+          // RAM state is already disconnected cleanly.
+        })
+    } else {
+      setHasEncryptedSnapshot(false)
+    }
   }
+
+  const syncedLabel = formatSyncedTimestamp(lastSyncedAt)
 
   return (
     <section className="surface-card" aria-labelledby="google-calendar-heading">
@@ -260,20 +370,33 @@ export function GoogleCalendarSection({
         <span className="phase-tag">Google · {connectionStatus === 'connected' ? 'Đã kết nối' : connectionStatus === 'needs_reauthorization' ? 'Cần cấp quyền lại' : connectionStatus === 'permission_error' ? 'Thiếu quyền' : connectionStatus === 'network_error' ? 'Lỗi mạng' : connectionStatus === 'calendar_unavailable' ? 'Lịch không còn' : connectionStatus === 'disconnected' ? 'Đã ngắt' : 'Cần kết nối'}</span>
       </div>
       <p className="card-description">
-        Hiển thị sự kiện từ lịch chính trong 14 ngày tới. Mã truy cập chỉ nằm
-        trong bộ nhớ và không được lưu vào Vault hay trình duyệt. Sau khi tải lại
-        app, hãy bấm kết nối để Google cấp phiên mới.
+        Hiển thị sự kiện từ lịch chính trong 14 ngày tới (chỉ quyền xem). Mã truy
+        cập Google chỉ nằm trong bộ nhớ, tuyệt đối không lưu vào Vault; danh sách
+        sự kiện gần nhất được mã hóa cục bộ trong Vault để xem khi ngoại tuyến và
+        tự xóa khi bạn ngắt kết nối.
       </p>
 
       {!token ? (
-        <button
-          type="button"
-          className="selftest-action-btn"
-          onClick={() => void handleConnect()}
-          disabled={isConnecting}
-        >
-          {isConnecting ? 'Đang kết nối Google…' : connectionStatus === 'needs_reauthorization' ? 'Cấp quyền lại và cập nhật lịch' : 'Kết nối Google Calendar'}
-        </button>
+        <div className="selftest-button-row">
+          <button
+            type="button"
+            className="selftest-action-btn"
+            onClick={() => void handleConnect()}
+            disabled={isConnecting}
+          >
+            {isConnecting ? 'Đang kết nối Google…' : connectionStatus === 'needs_reauthorization' ? 'Cấp quyền lại và cập nhật lịch' : 'Kết nối Google Calendar'}
+          </button>
+          {(hasEncryptedSnapshot || events.length > 0) && (
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={handleDisconnect}
+              disabled={isConnecting}
+            >
+              Xóa bản chụp ngoại tuyến
+            </button>
+          )}
+        </div>
       ) : (
         <div className="selftest-button-row">
           <button
@@ -316,7 +439,13 @@ export function GoogleCalendarSection({
 
       {events.length > 0 && (
         <>
-        {connectionStatus !== 'connected' && <div className="vault-info-banner" role="status">Đang hiển thị sự kiện từ lần đồng bộ gần nhất; chưa được cập nhật.</div>}
+        {connectionStatus !== 'connected' && (
+          <div className="vault-info-banner" role="status">
+            Đang hiển thị bản chụp đã lưu cục bộ
+            {syncedLabel ? ` lúc ${syncedLabel}` : ''}; chưa được đồng bộ mới.
+            Bấm &ldquo;Cấp quyền lại và cập nhật lịch&rdquo; khi có mạng để làm mới.
+          </div>
+        )}
         <ul className="calendar-event-list">
           {events.map((event) => (
             <li key={event.id} className="calendar-event">

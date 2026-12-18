@@ -118,11 +118,11 @@ export const AUTHORITATIVE_MODULE_REGISTRY: Readonly<Record<ModuleKey, Authorita
   },
   schedule: {
     module: 'schedule',
-    status: 'reserved_inactive',
+    status: 'implemented',
     aiReadable: false,
     permanentlyProhibitedForAi: false,
-    schemaValidated: false,
-    description: 'Reserved placeholder (live Google Calendar uses RAM-only session snapshot)',
+    schemaValidated: true,
+    description: 'Encrypted local offline Google Calendar event snapshot (no OAuth tokens persisted; AI still uses RAM session only)',
   },
   habit_logs: {
     module: 'habit_logs',

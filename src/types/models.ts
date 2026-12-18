@@ -17,6 +17,7 @@ export const STORE_RECORDS = 'records'
 
 export const VAULT_META_ID = 'vault_meta'
 export const PERSONAL_PROFILE_RECORD_ID = 'personal_profile'
+export const CALENDAR_SNAPSHOT_RECORD_ID = 'calendar_snapshot_v1'
 export const RPG_PROFILE_RECORD_ID = 'rpg_profile_v1'
 export const INITIAL_ACTIVE_GENERATION = 1
 export const INITIAL_REVISION = 0
@@ -262,6 +263,36 @@ export interface JournalEntry {
   title?: string
   content: string
   createdAt: string
+  updatedAt: string
+}
+
+// ============================================================================
+// SCHEMA: CalendarScheduleSnapshot (Encrypted Local Offline Snapshot - WS2)
+// ============================================================================
+
+export interface CalendarSnapshotDateBoundary {
+  dateTime?: string
+  date?: string
+}
+
+export interface CalendarSnapshotEvent {
+  id: string
+  summary?: string
+  location?: string
+  start: CalendarSnapshotDateBoundary
+  end: CalendarSnapshotDateBoundary
+}
+
+/**
+ * Bản chụp read-only các sự kiện Google Calendar trong 14 ngày gần nhất được
+ * mã hóa trong Vault cục bộ để xem được khi offline/mở lại PWA.
+ * TUYỆT ĐỐI KHÔNG chứa OAuth access token, refresh token hay thông tin xác thực.
+ */
+export interface CalendarScheduleSnapshot {
+  id: typeof CALENDAR_SNAPSHOT_RECORD_ID
+  calendarIds: string[]
+  events: CalendarSnapshotEvent[]
+  syncedAt: string
   updatedAt: string
 }
 

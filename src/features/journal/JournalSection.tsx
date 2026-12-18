@@ -7,9 +7,10 @@
  * - Chỉ đọc và hiển thị dữ liệu khi Vault đang mở khóa (status === 'unlocked' && vaultKey !== null).
  */
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useVault } from '../../app/vaultContextInstance'
 import type { JournalEntry } from '../../types/models'
+import { countJournalTextStats, filterJournalEntries } from '../moduleFilters'
 import {
   createJournalEntry,
   deleteJournalEntry,
@@ -55,6 +56,16 @@ export function JournalSection() {
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+
+  const filteredEntries = useMemo(
+    () => filterJournalEntries(entries, searchQuery),
+    [entries, searchQuery]
+  )
+  const editorStats = useMemo(
+    () => countJournalTextStats(contentInput),
+    [contentInput]
+  )
 
   const loadEntries = useCallback(async () => {
     if (status !== 'unlocked' || !vaultKey) {
@@ -426,6 +437,9 @@ export function JournalSection() {
               disabled={isSubmitting}
               required
             />
+            <span className="journal-editor-meta" aria-live="polite">
+              {editorStats.words} từ · {editorStats.chars} ký tự
+            </span>
           </div>
 
           <div className="selftest-button-row">
@@ -533,6 +547,30 @@ export function JournalSection() {
       {/* Chế độ 3: Danh sách mục nhật ký (mới cập nhật hiển thị trước) */}
       {mode === 'list' && (
         <>
+          {!isLoading && entries.length > 0 && (
+            <div className="module-toolbar">
+              <div className="module-search-wrap">
+                <input
+                  type="search"
+                  className="form-input module-search-input"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Tìm trong nhật ký (tiêu đề hoặc nội dung)…"
+                  aria-label="Tìm kiếm nhật ký"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="module-search-clear"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {isLoading ? (
             <p className="card-description" aria-live="polite">
               Đang đọc và giải mã danh sách nhật ký...
@@ -545,9 +583,20 @@ export function JournalSection() {
                 ký đầu tiên.
               </p>
             </div>
+          ) : filteredEntries.length === 0 ? (
+            <div className="journal-empty-state">
+              <p className="module-item-name">Không tìm thấy mục nhật ký phù hợp.</p>
+              <button
+                type="button"
+                className="theme-toggle-btn"
+                onClick={() => setSearchQuery('')}
+              >
+                Xóa bộ lọc tìm kiếm
+              </button>
+            </div>
           ) : (
             <ul className="journal-list" aria-label="Danh sách mục nhật ký">
-              {entries.map((entry) => {
+              {filteredEntries.map((entry) => {
                 const isConfirmingDelete = confirmDeleteId === entry.id
                 const previewText =
                   entry.content.length > 120

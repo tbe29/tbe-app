@@ -4,6 +4,7 @@ import { assertValidUnlockedVaultKey } from '../services/backup/backupService'
 import type { VaultRepository } from '../services/storage/vaultRepository'
 import { validateHabitItem } from '../services/validation/validators'
 import type { HabitItem, VaultMetadata } from '../types/models'
+import { getLocalDateKey } from '../utils/dateKey'
 import {
   assertProvidedExpectedGeneration,
   MutationConflictError,
@@ -12,6 +13,92 @@ import {
 
 export const HABIT_SCHEMA_VERSION = 1
 export interface HabitInput { title: string; activeDays: number[] }
+
+export interface HabitStats {
+  currentStreak: number
+  longestStreak: number
+  totalCompleted: number
+}
+
+function parseDateKeyLocalNoon(dateKey: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return null
+  const [year, month, day] = dateKey.split('-').map(Number)
+  const parsed = new Date(year, month - 1, day, 12, 0, 0)
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return null
+  }
+  return parsed
+}
+
+/**
+ * Tính chuỗi ngày liên tiếp (streak) của một thói quen dựa trên lịch `activeDays`
+ * và `completedDates` hiện có (thuần deterministic, không thay đổi schema).
+ * - Ngày nghỉ (không nằm trong `activeDays`) không làm đứt chuỗi.
+ * - Nếu hôm nay là ngày theo lịch nhưng chưa tick, chuỗi từ phiên trước vẫn được giữ nguyên.
+ */
+export function computeHabitStats(
+  habit: Pick<HabitItem, 'activeDays' | 'completedDates'>,
+  todayKey: string = getLocalDateKey(new Date())
+): HabitStats {
+  const uniqueDates = [...new Set(habit.completedDates)]
+    .filter((d) => parseDateKeyLocalNoon(d) !== null)
+    .sort()
+  const totalCompleted = uniqueDates.length
+  const completedSet = new Set(uniqueDates)
+  const activeDaySet = new Set(habit.activeDays)
+  const todayDate = parseDateKeyLocalNoon(todayKey)
+
+  if (!todayDate || activeDaySet.size === 0 || totalCompleted === 0) {
+    return { currentStreak: 0, longestStreak: 0, totalCompleted }
+  }
+
+  const earliestDate = parseDateKeyLocalNoon(uniqueDates[0])!
+  const lookbackStart = earliestDate <= todayDate ? earliestDate : todayDate
+
+  // 1. Current streak: walk backwards from todayKey across scheduled days.
+  let currentStreak = 0
+  const cursor = new Date(todayDate)
+  while (cursor >= lookbackStart) {
+    const key = getLocalDateKey(cursor)
+    if (activeDaySet.has(cursor.getDay())) {
+      if (completedSet.has(key)) {
+        currentStreak += 1
+      } else if (key !== todayKey) {
+        break
+      }
+    }
+    cursor.setDate(cursor.getDate() - 1)
+  }
+
+  // 2. Longest streak: walk chronologically from earliest completed date through max(today, latest completed).
+  const latestCompletedDate = parseDateKeyLocalNoon(uniqueDates[uniqueDates.length - 1])!
+  const scanEnd = latestCompletedDate > todayDate ? latestCompletedDate : todayDate
+  let longestStreak = 0
+  let running = 0
+  const forward = new Date(earliestDate)
+  while (forward <= scanEnd) {
+    const key = getLocalDateKey(forward)
+    if (activeDaySet.has(forward.getDay())) {
+      if (completedSet.has(key)) {
+        running += 1
+        if (running > longestStreak) longestStreak = running
+      } else if (key !== todayKey) {
+        running = 0
+      }
+    }
+    forward.setDate(forward.getDate() + 1)
+  }
+
+  return {
+    currentStreak,
+    longestStreak: Math.max(longestStreak, currentStreak),
+    totalCompleted,
+  }
+}
 
 export function generateHabitId(): string {
   if (typeof window === 'undefined' || !window.crypto?.randomUUID) throw new Error('Trình duyệt hiện tại không hỗ trợ tạo ID an toàn.')

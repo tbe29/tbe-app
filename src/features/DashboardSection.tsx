@@ -53,11 +53,13 @@ export function DashboardSection({
   calendarEvents,
   calendarConnected,
   calendarNeedsUpdate,
+  calendarLastSyncedAt,
 }: {
   onOpenModule: (moduleId: SettingsModuleId) => void
   calendarEvents: GoogleCalendarEvent[]
   calendarConnected: boolean
   calendarNeedsUpdate: boolean
+  calendarLastSyncedAt?: string | null
 }) {
   const { repository, vaultKey, vaultMeta, refreshVaultState } = useVault()
   const { now, todayKey, todayWeekday, syncNow } = useLocalClock()
@@ -1025,8 +1027,16 @@ export function DashboardSection({
           </div>
           {calendarNeedsUpdate && (
             <p className="vault-info-banner" role="status">
-              Đang hiển thị sự kiện từ lần đồng bộ gần nhất; chưa được cập nhật.
-              Mở Google Calendar trong Cài đặt để kết nối lại.
+              Đang hiển thị lịch đã lưu cục bộ
+              {calendarLastSyncedAt && !Number.isNaN(Date.parse(calendarLastSyncedAt))
+                ? ` lúc ${new Intl.DateTimeFormat('vi-VN', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    day: '2-digit',
+                    month: '2-digit',
+                  }).format(new Date(calendarLastSyncedAt))}`
+                : ''}
+              ; chưa đồng bộ mới. Mở Google Calendar trong Cài đặt để cập nhật.
             </p>
           )}
           <ul className="calendar-event-list">

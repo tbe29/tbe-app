@@ -13,6 +13,8 @@ import {
 } from '../../domain/quest/questValidation'
 import {
   VAULT_META_ID,
+  CALENDAR_SNAPSHOT_RECORD_ID,
+  type CalendarScheduleSnapshot,
   type AccentColorKey,
   type AppSettings,
   type DashboardConfig,
@@ -718,6 +720,108 @@ export function validateJournalEntry(
   }
 }
 
+function validateCalendarDateBoundary(
+  boundary: unknown,
+  label: string
+): void {
+  if (!isPlainObject(boundary)) {
+    throw new Error(`${label} phải là đối tượng thời gian hợp lệ.`)
+  }
+  const allowedKeys = new Set(['dateTime', 'date'])
+  assertOnlyAllowedKeys(boundary, allowedKeys, label)
+  if (boundary.dateTime !== undefined) {
+    if (
+      typeof boundary.dateTime !== 'string' ||
+      boundary.dateTime.length > 64 ||
+      Number.isNaN(Date.parse(boundary.dateTime))
+    ) {
+      throw new Error(`${label}.dateTime không hợp lệ.`)
+    }
+  }
+  if (boundary.date !== undefined) {
+    if (
+      typeof boundary.date !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(boundary.date)
+    ) {
+      throw new Error(`${label}.date phải có định dạng YYYY-MM-DD.`)
+    }
+  }
+}
+
+export function validateCalendarScheduleSnapshot(
+  snapshot: unknown
+): asserts snapshot is CalendarScheduleSnapshot {
+  if (!isPlainObject(snapshot)) {
+    throw new Error('CalendarScheduleSnapshot phải là một đối tượng hợp lệ.')
+  }
+  const allowedKeys = new Set([
+    'id',
+    'calendarIds',
+    'events',
+    'syncedAt',
+    'updatedAt',
+  ])
+  assertOnlyAllowedKeys(snapshot, allowedKeys, 'CalendarScheduleSnapshot')
+
+  if (snapshot.id !== CALENDAR_SNAPSHOT_RECORD_ID) {
+    throw new Error(
+      `CalendarScheduleSnapshot.id bắt buộc phải là "${CALENDAR_SNAPSHOT_RECORD_ID}".`
+    )
+  }
+  if (
+    !Array.isArray(snapshot.calendarIds) ||
+    snapshot.calendarIds.length === 0 ||
+    snapshot.calendarIds.length > 10
+  ) {
+    throw new Error('CalendarScheduleSnapshot.calendarIds phải là danh sách 1–10 lịch hợp lệ.')
+  }
+  for (const calId of snapshot.calendarIds) {
+    if (!isNonEmptyString(calId) || calId.length > 256) {
+      throw new Error('CalendarScheduleSnapshot.calendarIds chứa mã lịch không hợp lệ.')
+    }
+  }
+  if (!Array.isArray(snapshot.events) || snapshot.events.length > 250) {
+    throw new Error('CalendarScheduleSnapshot.events phải là mảng tối đa 250 sự kiện.')
+  }
+  const allowedEventKeys = new Set(['id', 'summary', 'location', 'start', 'end'])
+  for (let i = 0; i < snapshot.events.length; i++) {
+    const evt = snapshot.events[i]
+    if (!isPlainObject(evt)) {
+      throw new Error(`CalendarScheduleSnapshot.events[${i}] phải là đối tượng hợp lệ.`)
+    }
+    assertOnlyAllowedKeys(evt, allowedEventKeys, `CalendarSnapshotEvent[${i}]`)
+    if (!isNonEmptyString(evt.id) || evt.id.length > 256) {
+      throw new Error(`CalendarSnapshotEvent[${i}].id không hợp lệ.`)
+    }
+    if (
+      evt.summary !== undefined &&
+      (typeof evt.summary !== 'string' || evt.summary.length > 300)
+    ) {
+      throw new Error(`CalendarSnapshotEvent[${i}].summary không hợp lệ.`)
+    }
+    if (
+      evt.location !== undefined &&
+      (typeof evt.location !== 'string' || evt.location.length > 300)
+    ) {
+      throw new Error(`CalendarSnapshotEvent[${i}].location không hợp lệ.`)
+    }
+    validateCalendarDateBoundary(evt.start, `CalendarSnapshotEvent[${i}].start`)
+    validateCalendarDateBoundary(evt.end, `CalendarSnapshotEvent[${i}].end`)
+  }
+  if (
+    !isNonEmptyString(snapshot.syncedAt) ||
+    Number.isNaN(Date.parse(snapshot.syncedAt))
+  ) {
+    throw new Error('CalendarScheduleSnapshot.syncedAt phải là chuỗi ISO hợp lệ.')
+  }
+  if (
+    !isNonEmptyString(snapshot.updatedAt) ||
+    Number.isNaN(Date.parse(snapshot.updatedAt))
+  ) {
+    throw new Error('CalendarScheduleSnapshot.updatedAt phải là chuỗi ISO hợp lệ.')
+  }
+}
+
 /**
  * Kiểm tra dữ liệu nghiệp vụ sau giải mã dựa theo module và recordId.
  */
@@ -820,6 +924,16 @@ export function validateRecordPayloadByModule(
 
   if (module === 'xp_ledger') {
     validateStoredXpEntryPayload(recordId, data)
+    return
+  }
+
+  if (module === 'schedule' || recordId === CALENDAR_SNAPSHOT_RECORD_ID) {
+    if (module !== 'schedule' || recordId !== CALENDAR_SNAPSHOT_RECORD_ID) {
+      throw new Error(
+        `Bản chụp lịch bắt buộc phải có module="schedule" và id="${CALENDAR_SNAPSHOT_RECORD_ID}".`
+      )
+    }
+    validateCalendarScheduleSnapshot(data)
     return
   }
 

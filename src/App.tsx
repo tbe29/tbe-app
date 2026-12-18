@@ -116,9 +116,15 @@ function UnlockedAppShell({
   useEffect(() => subscribePwaState(() => setPwaState(getPwaState())), [])
 
   const handleCalendarEventsChange = useCallback(
-    (events: GoogleCalendarEvent[]) => {
+    (events: GoogleCalendarEvent[], syncedAt?: string | null) => {
       setCalendarEvents(events)
-      setCalendarLastSyncedAt(new Date().toISOString())
+      if (syncedAt === null) {
+        setCalendarLastSyncedAt(null)
+      } else if (typeof syncedAt === 'string') {
+        setCalendarLastSyncedAt(syncedAt)
+      } else {
+        setCalendarLastSyncedAt(new Date().toISOString())
+      }
     },
     []
   )
@@ -411,6 +417,7 @@ function UnlockedAppShell({
             calendarEvents={calendarEvents}
             calendarConnected={calendarConnected}
             calendarNeedsUpdate={calendarNeedsUpdate}
+            calendarLastSyncedAt={calendarLastSyncedAt}
           />
         )}
 

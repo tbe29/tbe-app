@@ -3,7 +3,7 @@
  */
 
 export type ThemeChoice = 'light' | 'dark'
-export type AccentChoice = 'indigo' | 'emerald' | 'rose' | 'amber' | 'sky'
+export type AccentChoice = 'indigo' | 'violet' | 'emerald' | 'rose' | 'amber' | 'sky'
 
 export type SettingsModuleId =
   | 'profile'
@@ -30,6 +30,7 @@ export const ACCENT_OPTIONS: Array<{
   swatch: string
 }> = [
   { id: 'indigo', label: 'Chàm (Indigo)', swatch: '#4f46e5' },
+  { id: 'violet', label: 'Tím đậm (Violet)', swatch: '#7c3aed' },
   { id: 'emerald', label: 'Ngọc lục bảo (Emerald)', swatch: '#059669' },
   { id: 'rose', label: 'Hồng đậm (Rose)', swatch: '#e11d48' },
   { id: 'amber', label: 'Hổ phách (Amber)', swatch: '#d97706' },
