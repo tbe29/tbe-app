@@ -1,9 +1,15 @@
-import { assertAgentStateAllowsExecution } from '../cost/costGovernor.ts'
+import {
+  assertAgentStateAllowsExecution,
+  IMMUTABLE_MAX_RETRIES_PER_JOB,
+  resolveValidatedMaxRetriesFromPolicyRow,
+  validateAndClampRetryLimit,
+} from '../cost/costGovernor.ts'
 import { decryptCloudJson, encryptCloudJson, resolveKekKeyring } from '../crypto/envelopeCrypto.ts'
 import type {
   AgentKey,
   AiPlanOutput,
   BackgroundJobRow,
+  BudgetPolicyRow,
   GatewayEnv,
   JobAttemptExecutionMode,
   JobAttemptOutcome,
@@ -14,7 +20,7 @@ import type {
 
 export const DEFAULT_LEASE_TTL_MS = 90_000
 export const DEFAULT_DEBOUNCE_SECONDS = 600
-export const DEFAULT_MAX_RETRIES = 2
+export const DEFAULT_MAX_RETRIES = IMMUTABLE_MAX_RETRIES_PER_JOB
 export const RETRY_BACKOFF_MINUTES = [15, 60] as const
 export const JOB_ATTEMPT_TTL_DAYS = 30
 export const JOB_RECORD_TTL_DAYS = 30
@@ -405,11 +411,20 @@ export async function reclaimExpiredLeases(params: {
   let deadLettered = 0
 
   for (const row of staleRows.results ?? []) {
-    const policy = await params.db
-      .prepare(`SELECT max_retries_per_job FROM budget_policies WHERE user_id = ?`)
+    const policyRow = await params.db
+      .prepare(`SELECT * FROM budget_policies WHERE user_id = ?`)
       .bind(row.user_id)
-      .first<{ max_retries_per_job: number }>()
-    const maxRetries = policy?.max_retries_per_job ?? DEFAULT_MAX_RETRIES
+      .first<BudgetPolicyRow>()
+
+    let maxRetries: number
+    let policyInvalid = false
+    try {
+      maxRetries = resolveValidatedMaxRetriesFromPolicyRow(policyRow, { allowDefaultWhenMissing: true })
+    } catch {
+      // Fail closed on corrupted/invalid policy: do not allow any retries
+      policyInvalid = true
+      maxRetries = 0
+    }
 
     // Release any stuck budget reservation tied to this crashed attempt
     await params.db
@@ -421,16 +436,20 @@ export async function reclaimExpiredLeases(params: {
       .bind(row.user_id, row.job_id)
       .run()
 
-    const exhausted = row.retry_count >= maxRetries
+    const exhausted = policyInvalid || row.retry_count >= maxRetries
     if (exhausted) {
+      const deadLetterCode = policyInvalid ? 'FAIL_CLOSED_POLICY_INVALID' : 'LEASE_EXPIRED_MAX_RETRIES'
+      const deadLetterMsg = policyInvalid
+        ? 'Chính sách retry trong D1 không hợp lệ; dừng job an toàn (fail closed).'
+        : 'Worker hết hạn lease và vượt quá số lần thử lại.'
       const dlqRes = await params.db
         .prepare(
           `UPDATE job_queue
            SET status = 'failed',
                lease_owner = NULL,
                lease_expires_at = NULL,
-               error_code = 'LEASE_EXPIRED_MAX_RETRIES',
-               error_message = 'Worker hết hạn lease và vượt quá số lần thử lại.',
+               error_code = ?,
+               error_message = ?,
                completed_at = ?,
                updated_at = ?
            WHERE job_id = ?
@@ -438,7 +457,7 @@ export async function reclaimExpiredLeases(params: {
              AND lease_expires_at IS NOT NULL
              AND lease_expires_at <= ?`
         )
-        .bind(nowIso, nowIso, row.job_id, nowIso)
+        .bind(deadLetterCode, deadLetterMsg, nowIso, nowIso, row.job_id, nowIso)
         .run()
       if ((dlqRes.meta?.changes ?? 0) === 1) {
         deadLettered += 1
@@ -451,7 +470,7 @@ export async function reclaimExpiredLeases(params: {
           workerId: row.lease_owner ?? params.workerId,
           executionMode: 'system',
           outcome: 'lease_expired',
-          errorCode: 'LEASE_EXPIRED_MAX_RETRIES',
+          errorCode: deadLetterCode,
           startedAtIso: row.started_at ?? row.updated_at ?? nowIso,
           finishedAtMs: params.nowMs,
         })
@@ -688,7 +707,12 @@ export async function scheduleRetryForClaimedJob(params: {
   nowMs: number
 }): Promise<{ transitioned: boolean; finalStatus: 'retry_wait' | 'failed'; nextAttemptAt: string | null }> {
   const nowIso = new Date(params.nowMs).toISOString()
-  const maxRetries = params.maxRetriesPerJob ?? DEFAULT_MAX_RETRIES
+  let maxRetries: number
+  try {
+    maxRetries = validateAndClampRetryLimit(params.maxRetriesPerJob)
+  } catch {
+    maxRetries = 0
+  }
   const nextRetry = params.job.retry_count + 1
 
   if (nextRetry > maxRetries) {

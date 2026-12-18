@@ -116,7 +116,13 @@ export async function loadPermittedQuestVaultContext(params: {
   const scopeSet = new Set<AiPermissionScope>(permittedScopes)
   const canReadTasks = scopeSet.has('tasks')
   const canReadProgress = scopeSet.has('progress')
-  const canReadQuestsModule = scopeSet.size > 0
+  const canReadQuestsModule =
+    scopeSet.has('tft') ||
+    scopeSet.has('study_notes') ||
+    scopeSet.has('goals') ||
+    scopeSet.has('habits') ||
+    scopeSet.has('tasks') ||
+    scopeSet.has('progress')
 
   const [questsModuleRecords, taskList, profileResult, ledgerResult] =
     await Promise.all([

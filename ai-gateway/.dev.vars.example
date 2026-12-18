@@ -18,3 +18,5 @@ GEMINI_BILLING_VERIFIED="false"
 AI_ALLOW_SYNTHETIC_FALLBACK="false"
 MAX_COST_PER_REQUEST_VND="500"
 MAX_JOBS_PER_MONTH="300"
+# Server-verified owner principal for Personal Single-Owner Gateway (NEVER client-supplied)
+GATEWAY_OWNER_PRINCIPAL_ID="owner_local_personal_sandbox"

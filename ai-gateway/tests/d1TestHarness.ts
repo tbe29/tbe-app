@@ -68,6 +68,9 @@ export async function createIsolatedMiniflareD1(): Promise<LocalD1Context> {
       'security_audit_logs',
       'action_logs',
       'budget_reservations',
+      'owner_budget_day_counters',
+      'owner_budget_month_counters',
+      'budget_day_counters',
       'budget_month_counters',
       'sync_tombstones',
       'sync_metadata',
@@ -131,6 +134,7 @@ export async function enrollAndAuthenticateTestDevice(params: {
   env: GatewayEnv
   handler: { fetch: (req: Request, env: GatewayEnv) => Promise<Response> }
   userId: string
+  ownerPrincipalId?: string
   label: string
   nowMs: number
 }): Promise<TestDeviceClient> {
@@ -140,7 +144,9 @@ export async function enrollAndAuthenticateTestDevice(params: {
 
   await createPairingCodeInDb({
     db: params.db,
+    env: params.env,
     userId: params.userId,
+    ownerPrincipalId: params.ownerPrincipalId,
     label: params.label,
     rawCode,
     nowMs: params.nowMs,

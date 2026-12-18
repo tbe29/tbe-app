@@ -858,6 +858,7 @@ export async function executeClaimedJob(params: {
   if (!isolationCheck.ok) {
     await reconcileAndSettleGatewayUsage({
       db: params.db,
+      env: params.env,
       reservation,
       userId: params.job.user_id,
       jobId: params.job.job_id,
@@ -912,6 +913,7 @@ export async function executeClaimedJob(params: {
     )
     const settled = await reconcileAndSettleGatewayUsage({
       db: params.db,
+      env: params.env,
       reservation,
       userId: params.job.user_id,
       jobId: params.job.job_id,
@@ -961,6 +963,7 @@ export async function executeClaimedJob(params: {
 
   const settledUsage = await reconcileAndSettleGatewayUsage({
     db: params.db,
+    env: params.env,
     reservation,
     userId: params.job.user_id,
     jobId: params.job.job_id,
@@ -972,6 +975,49 @@ export async function executeClaimedJob(params: {
     fallbackInputTokens: estimatedInputTokens,
     nowMs: params.nowMs,
   })
+
+  if (settledUsage.violationCode) {
+    const code = settledUsage.violationCode
+    await settleClaimedJobTerminalOrDefer({
+      db: params.db,
+      job: params.job,
+      workerId: params.workerId,
+      targetStatus: 'deferred',
+      executionMode: 'ai_provider',
+      provider: aiResult.providerId,
+      modelId: aiResult.modelId,
+      errorCode: code,
+      errorMessage: 'Giới hạn chi phí mỗi request hoặc dữ liệu quyết toán không hợp lệ; đã kích hoạt Emergency Stop.',
+      startedAtIso,
+      nowMs: params.nowMs,
+    })
+    await writeOrchestratorActionLog({
+      db: params.db,
+      env: params.env,
+      userId: params.job.user_id,
+      jobId: params.job.job_id,
+      agentSource: params.job.agent_key,
+      actionType: params.job.job_type,
+      guardLevel: 'L1',
+      status: 'blocked',
+      detail: {
+        code,
+        authoritativeCostVnd: settledUsage.authoritativeCostVnd,
+        perRequestLimitVnd: settledUsage.perRequestLimitVnd,
+      },
+      nowMs: params.nowMs,
+    })
+    return finishResult('deferred', 'ai_provider', {
+      providerCalled: true,
+      failureCategory: 'budget_denied',
+      providerId: aiResult.providerId,
+      modelId: aiResult.modelId,
+      pricingVersion: reservation.pricingVersion,
+      reservedVnd: reservation.estimatedReserveVnd,
+      estimatedCostVnd: settledUsage.authoritativeCostVnd,
+      errorCode: code,
+    })
+  }
 
   // 8. Mid-Flight Commit Gate: re-check Lease, Cancel, Emergency Stop, and Permissions before ANY commit
   const midLease = await verifyClaimedLeaseAndNotCancelled({

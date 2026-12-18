@@ -500,7 +500,10 @@ describe('Phase AI-1.1 Audit Reproduction & Hardening Verification', () => {
     expect(statuses).toEqual([201, 401])
 
     // simulateFault rejected when ALLOW_TEST_FAULTS is not enabled
-    const strictEnv = createTestEnv(d1.db, { ENVIRONMENT: 'staging_local' })
+    const strictEnv = createTestEnv(d1.db, {
+      ENVIRONMENT: 'staging_local',
+      GATEWAY_OWNER_PRINCIPAL_ID: 'owner_staging_fault_test',
+    })
     const client = await enrollAndAuthenticateTestDevice({
       db: d1.db,
       env: strictEnv,

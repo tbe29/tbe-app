@@ -578,15 +578,6 @@ export class GeminiProviderAdapter {
 
     assertSandboxPayloadIsolated(params.request, { correlationId: params.correlationId })
 
-    if (this.networkEnabled && !this.transport && (!this.apiKey || !this.apiKey.trim())) {
-      throw new AiPipelineError({
-        code: 'GEMINI_API_KEY_MISSING',
-        category: 'non_retryable',
-        correlationId: params.correlationId,
-        message: 'Thiếu Gemini API key (không cho phép kích hoạt mạng thật).',
-      })
-    }
-
     const built = buildGeminiGenerateContentRequest(params.request)
     const timeoutMs = Math.max(200, Math.min(30_000, params.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS))
     const controller = new AbortController()
@@ -598,29 +589,9 @@ export class GeminiProviderAdapter {
     const timer = setTimeout(() => controller.abort('timeout'), timeoutMs)
 
     try {
-      const runner: GeminiTransportFn =
-        this.transport ??
-        (async ({ endpoint, bodyJson, signal, apiKey }) => {
-          const response = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': apiKey ?? '',
-            },
-            body: bodyJson,
-            signal,
-          })
-          if (!response.ok) {
-            return { status: response.status, rawJson: {} }
-          }
-          const rawJson = (await response.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
-            usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number }
-          }
-          return { status: response.status, rawJson }
-        })
-
-      const res = await runner({
+      // Live client network fetch is intentionally removed in local/0 VND sandbox:
+      // only explicit injected offline/mock transport may execute here.
+      const res = await this.transport({
         endpoint: built.endpoint,
         bodyJson: built.bodyJson,
         signal: controller.signal,

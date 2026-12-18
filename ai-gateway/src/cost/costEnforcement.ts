@@ -12,6 +12,7 @@ import type {
 } from '../types.ts'
 import {
   CostGovernorError,
+  DEFAULT_MAX_COST_PER_REQUEST_VND,
   ensureDefaultBudgetPolicy,
   releaseBudgetReservation,
   reserveBudgetAtomic,
@@ -39,12 +40,32 @@ export interface EnforcedCostReservation {
   pricingVersion: string
   policy: BudgetPolicyRow
   reservationId: string
+  ownerPrincipalId?: string
   dateKey: string
   monthKey: string
   isBillableRoute: boolean
   serverVerifiedFreeTier: boolean
   estimatedReserveVnd: number
+  maxCostPerRequestVnd?: number
   fxVndPerUsd: number | null
+}
+
+export type GatewaySettlementStatus =
+  | 'ok'
+  | 'per_request_limit_exceeded'
+  | 'invalid_usage_fail_closed'
+  | 'pricing_invalid_fail_closed'
+
+export interface GatewaySettlementResult {
+  authoritativeCostVnd: number
+  authoritativeInputTokens: number
+  authoritativeOutputTokens: number
+  perRequestLimitVnd: number
+  exceededPerRequestLimit: boolean
+  exceededReservation: boolean
+  settlementStatus: GatewaySettlementStatus
+  violationCode: string | null
+  emergencyStopTriggered: boolean
 }
 
 export function parseValidatedFxVndPerUsd(env: GatewayEnv): number | null {
@@ -52,7 +73,32 @@ export function parseValidatedFxVndPerUsd(env: GatewayEnv): number | null {
   if (raw === undefined || raw === null || raw === '') {
     return null
   }
-  const num = typeof raw === 'number' ? raw : Number(String(raw).trim())
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0) {
+      throw new CostGovernorError(
+        403,
+        'UNKNOWN_FX_CONVERSION',
+        'GEMINI_FX_VND_PER_USD không hợp lệ hoặc <= 0 (fail closed).'
+      )
+    }
+    return raw
+  }
+  if (typeof raw !== 'string') {
+    throw new CostGovernorError(
+      403,
+      'UNKNOWN_FX_CONVERSION',
+      'GEMINI_FX_VND_PER_USD không hợp lệ (fail closed).'
+    )
+  }
+  const trimmed = raw.trim()
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    throw new CostGovernorError(
+      403,
+      'UNKNOWN_FX_CONVERSION',
+      'GEMINI_FX_VND_PER_USD không hợp lệ (fail closed).'
+    )
+  }
+  const num = Number(trimmed)
   if (!Number.isFinite(num) || num <= 0) {
     throw new CostGovernorError(
       403,
@@ -75,6 +121,23 @@ export function computeWorstCaseGatewayReservationVnd(params: {
   currency?: string
   requireVerifiedPricing?: boolean
 }): { estimatedReserveVnd: number; isBillableRoute: boolean } {
+  if (
+    typeof params.estimatedInputTokens !== 'number' ||
+    !Number.isFinite(params.estimatedInputTokens) ||
+    params.estimatedInputTokens < 0 ||
+    typeof params.maxOutputTokens !== 'number' ||
+    !Number.isFinite(params.maxOutputTokens) ||
+    params.maxOutputTokens < 0
+  ) {
+    throw new CostGovernorError(
+      400,
+      'INVALID_USAGE_TOKENS',
+      'Thông số token ước tính không hợp lệ (fail closed).'
+    )
+  }
+
+  const safeInputTokens = Math.ceil(params.estimatedInputTokens)
+  const safeMaxOutputTokens = Math.ceil(params.maxOutputTokens)
   const isMockFree = params.providerId === 'mock' && !params.isPaid
   const isBillableRoute = params.isPaid || (!params.serverVerifiedFreeTier && !isMockFree)
 
@@ -85,8 +148,8 @@ export function computeWorstCaseGatewayReservationVnd(params: {
     pricingVersion: params.pricingVersion,
     currency: params.currency ?? SUPPORTED_PRICING_CURRENCY,
     isPaid: isBillableRoute,
-    estimatedInputTokens: Math.max(0, Math.floor(params.estimatedInputTokens)),
-    maxOutputTokens: Math.max(0, Math.floor(params.maxOutputTokens)),
+    estimatedInputTokens: safeInputTokens,
+    maxOutputTokens: safeMaxOutputTokens,
     fxVndPerUsd: params.fxVndPerUsd,
     requireVerifiedPricing: params.requireVerifiedPricing === true,
   })
@@ -98,7 +161,7 @@ export function computeWorstCaseGatewayReservationVnd(params: {
     return { estimatedReserveVnd: 0, isBillableRoute: false }
   }
 
-  const totalTokens = Math.max(0, params.estimatedInputTokens) + Math.max(0, params.maxOutputTokens)
+  const totalTokens = safeInputTokens + safeMaxOutputTokens
   return {
     estimatedReserveVnd: totalTokens > 0 ? Math.max(1, preCheck.estimatedCostVnd) : 0,
     isBillableRoute: true,
@@ -214,7 +277,7 @@ export async function prepareAndReserveGatewayExecution(params: {
   nowMs: number
 }): Promise<EnforcedCostReservation> {
   const cfgInspection = classifySandboxProviderConfiguration(params.env)
-  resolveConservativeRequestLimits(params.env)
+  const { maxCostPerRequestVnd } = resolveConservativeRequestLimits(params.env)
 
   const pricingVersion =
     typeof params.env.GEMINI_PRICING_VERSION === 'string' && params.env.GEMINI_PRICING_VERSION.trim()
@@ -225,11 +288,21 @@ export async function prepareAndReserveGatewayExecution(params: {
   let resolved: ReturnType<typeof resolveAiProvider>
   if (params.providerOverride || params.simulateFault) {
     const fallbackMock = new MockAiProvider()
-    if (!cfgInspection.valid && cfgInspection.normalizedMode === 'invalid') {
+    if (
+      params.simulateFault &&
+      (params.env.ENVIRONMENT !== 'local_synthetic_test' || params.env.ALLOW_TEST_FAULTS !== 'true')
+    ) {
       throw new CostGovernorError(
         403,
-        cfgInspection.blockReasonCode ?? 'AMBIGUOUS_PROVIDER_CONFIG',
-        cfgInspection.blockReasonMessage ?? 'Cấu hình provider không hợp lệ (fail closed).'
+        'FAULT_SIMULATION_DISABLED',
+        'Không cho phép simulateFault ngoài môi trường kiểm thử nội bộ (ALLOW_TEST_FAULTS=true).'
+      )
+    }
+    if (!cfgInspection.valid) {
+      throw new CostGovernorError(
+        403,
+        cfgInspection.blockReasonCode ?? 'PROVIDER_CONFIG_INVALID',
+        cfgInspection.blockReasonMessage ?? 'Cấu hình provider không hợp lệ hoặc bị khóa (fail closed).'
       )
     }
     if (params.env.GEMINI_LIVE_ENABLED === 'true' || cfgInspection.normalizedMode === 'gemini_live_enabled') {
@@ -259,12 +332,14 @@ export async function prepareAndReserveGatewayExecution(params: {
   const provider = resolved.primary
   const modelId =
     provider.providerId === 'mock' ? 'mock-synthetic-v1' : resolved.configuredModelId
+  const hasLocalTestOverride =
+    Boolean(params.providerOverride) && params.env.ENVIRONMENT === 'local_synthetic_test'
 
-  if (provider.providerId !== 'mock' && params.env.GEMINI_BILLING_VERIFIED === 'false') {
+  if (!hasLocalTestOverride && provider.providerId !== 'mock' && params.env.GEMINI_BILLING_VERIFIED !== 'true') {
     throw new CostGovernorError(
       403,
       'FAIL_CLOSED_BILLING_UNKNOWN',
-      'Trạng thái billing bị đánh dấu chưa xác minh cho provider ngoài (fail closed).'
+      'Trạng thái billing chưa được xác minh tường minh (GEMINI_BILLING_VERIFIED phải là "true").'
     )
   }
 
@@ -285,12 +360,10 @@ export async function prepareAndReserveGatewayExecution(params: {
 
   // Strictly verify free-tier claim server-side: never trust providerId alone
   // In-memory local test `providerOverride` with `mock_free` + locked paid API is treated as free only when `paid_api_locked === 1`;
-  // real external Gemini routes require explicit `billing_mode === 'free_synthetic_only'`.
+  // external Gemini routes require explicit `billing_mode === 'free_synthetic_only'` AND explicit `GEMINI_BILLING_VERIFIED === 'true'`.
   const billingPermitsFreeSynthetic =
-    policy.billing_mode === 'free_synthetic_only' ||
-    (policy.billing_mode === 'mock_free' &&
-      Boolean(params.providerOverride) &&
-      params.env.ENVIRONMENT === 'local_synthetic_test')
+    (policy.billing_mode === 'free_synthetic_only' && params.env.GEMINI_BILLING_VERIFIED === 'true') ||
+    (policy.billing_mode === 'mock_free' && hasLocalTestOverride)
   const serverVerifiedFreeTier =
     provider.providerId === 'gemini_free_synthetic' &&
     !provider.isPaid &&
@@ -298,7 +371,6 @@ export async function prepareAndReserveGatewayExecution(params: {
     policy.paid_api_locked === 1 &&
     policy.ai_data_mode === 'synthetic_only' &&
     params.env.AI_DATA_MODE === 'synthetic_only' &&
-    params.env.GEMINI_BILLING_VERIFIED !== 'false' &&
     params.env.GEMINI_BILLING_TIER !== 'paid'
 
   const { estimatedReserveVnd, isBillableRoute } = computeWorstCaseGatewayReservationVnd({
@@ -311,7 +383,20 @@ export async function prepareAndReserveGatewayExecution(params: {
     fxVndPerUsd,
     pricingVersion,
     currency: SUPPORTED_PRICING_CURRENCY,
+    requireVerifiedPricing: !hasLocalTestOverride,
   })
+
+  if (
+    !Number.isSafeInteger(estimatedReserveVnd) ||
+    estimatedReserveVnd < 0 ||
+    estimatedReserveVnd > maxCostPerRequestVnd
+  ) {
+    throw new CostGovernorError(
+      429,
+      'PER_REQUEST_COST_LIMIT_EXCEEDED',
+      `Dự toán chi phí tối đa (${estimatedReserveVnd} VND) vượt trần ${maxCostPerRequestVnd} VND/request (fail closed).`
+    )
+  }
 
   const reservation = await reserveBudgetAtomic({
     db: params.db,
@@ -333,17 +418,20 @@ export async function prepareAndReserveGatewayExecution(params: {
     pricingVersion,
     policy: reservation.policy,
     reservationId: reservation.reservationId,
+    ownerPrincipalId: reservation.ownerPrincipalId,
     dateKey: reservation.dateKey,
     monthKey: reservation.monthKey,
     isBillableRoute,
     serverVerifiedFreeTier,
     estimatedReserveVnd,
+    maxCostPerRequestVnd,
     fxVndPerUsd,
   }
 }
 
 export async function reconcileAndSettleGatewayUsage(params: {
   db: D1Database
+  env?: GatewayEnv
   reservation: EnforcedCostReservation
   userId: string
   jobId: string
@@ -354,22 +442,45 @@ export async function reconcileAndSettleGatewayUsage(params: {
   aiResult?: Pick<AiGenerateResult, 'inputTokens' | 'outputTokens'> | null
   fallbackInputTokens: number
   nowMs: number
-}): Promise<{ authoritativeCostVnd: number; authoritativeInputTokens: number; authoritativeOutputTokens: number }> {
-  const safeIn =
-    params.aiResult &&
-    typeof params.aiResult.inputTokens === 'number' &&
-    Number.isFinite(params.aiResult.inputTokens) &&
-    params.aiResult.inputTokens >= 0
-      ? Math.min(1_000_000, Math.floor(params.aiResult.inputTokens))
-      : Math.max(0, Math.floor(params.fallbackInputTokens))
+}): Promise<GatewaySettlementResult> {
+  const { maxCostPerRequestVnd: envCap } = params.env
+    ? resolveConservativeRequestLimits(params.env)
+    : { maxCostPerRequestVnd: DEFAULT_MAX_COST_PER_REQUEST_VND }
+  const perRequestLimitVnd = Math.min(
+    DEFAULT_MAX_COST_PER_REQUEST_VND,
+    envCap,
+    params.reservation.maxCostPerRequestVnd ?? DEFAULT_MAX_COST_PER_REQUEST_VND
+  )
 
-  const safeOut =
-    params.aiResult &&
-    typeof params.aiResult.outputTokens === 'number' &&
-    Number.isFinite(params.aiResult.outputTokens) &&
-    params.aiResult.outputTokens >= 0
-      ? Math.min(1_000_000, Math.floor(params.aiResult.outputTokens))
-      : 0
+  const hasValidFallbackIn =
+    typeof params.fallbackInputTokens === 'number' &&
+    Number.isFinite(params.fallbackInputTokens) &&
+    params.fallbackInputTokens >= 0
+  const fallbackInCeil = hasValidFallbackIn ? Math.ceil(params.fallbackInputTokens) : 0
+
+  let safeIn: number
+  let safeOut: number
+  let invalidUsageTokens = false
+
+  if (params.aiResult !== null && params.aiResult !== undefined) {
+    const rawIn = params.aiResult.inputTokens
+    const rawOut = params.aiResult.outputTokens
+    const inOk = typeof rawIn === 'number' && Number.isFinite(rawIn) && rawIn >= 0
+    const outOk = typeof rawOut === 'number' && Number.isFinite(rawOut) && rawOut >= 0
+    if (!inOk || !outOk) {
+      invalidUsageTokens = true
+      safeIn = inOk ? Math.ceil(rawIn) : Math.max(fallbackInCeil, params.reservation.policy.max_tokens_per_call)
+      safeOut = outOk ? Math.ceil(rawOut) : params.reservation.policy.max_output_tokens
+    } else {
+      // Never cap or undercount reported actual token usage
+      safeIn = Math.ceil(rawIn)
+      safeOut = Math.ceil(rawOut)
+    }
+  } else {
+    invalidUsageTokens = !hasValidFallbackIn
+    safeIn = fallbackInCeil
+    safeOut = 0
+  }
 
   // Server-authoritative cost calculation: ignores untrusted aiResult.estimatedCostVnd completely
   const isMockSettlement = params.usedProviderId === 'mock' && params.usedModelId === 'mock-synthetic-v1'
@@ -384,12 +495,47 @@ export async function reconcileAndSettleGatewayUsage(params: {
     fxVndPerUsd: params.reservation.fxVndPerUsd,
   })
 
-  const authoritativeCostVnd = calc.ok ? calc.estimatedCostVnd : params.reservation.estimatedReserveVnd
+  let authoritativeCostVnd: number
+  let settlementStatus: GatewaySettlementStatus
+  let violationCode: string | null = null
 
+  if (invalidUsageTokens) {
+    authoritativeCostVnd = calc.ok
+      ? Math.max(calc.estimatedCostVnd, params.reservation.estimatedReserveVnd)
+      : params.reservation.estimatedReserveVnd
+    settlementStatus = 'invalid_usage_fail_closed'
+    violationCode = 'INVALID_USAGE_TOKENS'
+  } else if (!calc.ok) {
+    authoritativeCostVnd = params.reservation.estimatedReserveVnd
+    settlementStatus = 'pricing_invalid_fail_closed'
+    violationCode = calc.code
+  } else if (calc.estimatedCostVnd > perRequestLimitVnd) {
+    // Record full actual authoritative cost — NEVER cap or substitute smaller estimated reservation
+    authoritativeCostVnd = calc.estimatedCostVnd
+    settlementStatus = 'per_request_limit_exceeded'
+    violationCode = 'PER_REQUEST_COST_LIMIT_EXCEEDED'
+  } else {
+    authoritativeCostVnd = calc.estimatedCostVnd
+    settlementStatus = 'ok'
+  }
+
+  const exceededPerRequestLimit = authoritativeCostVnd > perRequestLimitVnd
+  const exceededReservation = authoritativeCostVnd > params.reservation.estimatedReserveVnd
+  const emergencyStopTriggered = settlementStatus !== 'ok' && Boolean(violationCode)
+  const violationGuard =
+    emergencyStopTriggered && violationCode
+      ? {
+          violationCode,
+          reasonMsg: `Settlement guard [${violationCode}]: cost=${authoritativeCostVnd} VND (cap=${perRequestLimitVnd}, reserved=${params.reservation.estimatedReserveVnd})`,
+        }
+      : null
+
+  // Single atomic D1 batch: settle usage_ledger + preserve mid-flight overage delta + mark settled + engage Emergency Stop & paid lock
   await settleBudgetReservation({
     db: params.db,
     reservationId: params.reservation.reservationId,
     userId: params.userId,
+    ownerPrincipalId: params.reservation.ownerPrincipalId,
     jobId: params.jobId,
     attemptNo: params.attemptNo,
     provider: params.usedProviderId,
@@ -398,9 +544,11 @@ export async function reconcileAndSettleGatewayUsage(params: {
     inputTokens: safeIn,
     outputTokens: safeOut,
     estimatedCostVnd: authoritativeCostVnd,
+    reservedVnd: params.reservation.estimatedReserveVnd,
     dateKey: params.reservation.dateKey,
     monthKey: params.reservation.monthKey,
     billingMode: params.reservation.policy.billing_mode,
+    violationGuard,
     nowMs: params.nowMs,
   })
   await releaseBudgetReservation({
@@ -412,5 +560,11 @@ export async function reconcileAndSettleGatewayUsage(params: {
     authoritativeCostVnd,
     authoritativeInputTokens: safeIn,
     authoritativeOutputTokens: safeOut,
+    perRequestLimitVnd,
+    exceededPerRequestLimit,
+    exceededReservation,
+    settlementStatus,
+    violationCode,
+    emergencyStopTriggered,
   }
 }

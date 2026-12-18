@@ -500,7 +500,8 @@ describe('Phase AI-1: Cost Governor, Idempotency, Retry, Prompt Injection & Prov
     expect(directRes.errorMessage).not.toContain(secretKey)
     expect(directRes.errorMessage).toContain('[REDACTED]')
 
-    // Gateway configured to gemini_free_synthetic with 429 response + explicit fallback permission exposes fallback metadata cleanly
+    // AI-6.14.1 HIGH-1: Gateway blocks gemini_free_synthetic from touching globalThis.fetch when GEMINI_LIVE_ENABLED=false,
+    // even when AI_ALLOW_SYNTHETIC_FALLBACK='true'; injected mock transport works locally with zero network.
     const client = await enrollAndAuthenticateTestDevice({
       db: d1.db,
       env: d1.env,
@@ -510,11 +511,16 @@ describe('Phase AI-1: Cost Governor, Idempotency, Retry, Prompt Injection & Prov
       nowMs: currentNowMs,
     })
 
+    let fetchCalls = 0
     const originalFetch = globalThis.fetch
-    globalThis.fetch = (async () => new Response('rate limit', { status: 429 })) as typeof fetch
+    globalThis.fetch = (async () => {
+      fetchCalls += 1
+      return new Response('rate limit', { status: 429 })
+    }) as typeof fetch
     try {
       const geminiEnv = createTestEnv(d1.db, {
         AI_PROVIDER_MODE: 'gemini_free_synthetic',
+        GEMINI_LIVE_ENABLED: 'false',
         GEMINI_API_KEY: secretKey,
         GEMINI_MODEL_ID: 'gemini-2.5-flash-lite',
         AI_ALLOW_SYNTHETIC_FALLBACK: 'true',
@@ -529,7 +535,7 @@ describe('Phase AI-1: Cost Governor, Idempotency, Retry, Prompt Injection & Prov
             jobType: 'study_drill',
             agentKey: 'study_agent',
             priority: 'P2',
-            instruction: 'Fallback to mock when free tier 429',
+            instruction: 'Must block outbound fetch when live disabled',
           },
           nowMs: currentNowMs,
         }),
@@ -539,21 +545,40 @@ describe('Phase AI-1: Cost Governor, Idempotency, Retry, Prompt Injection & Prov
       const json = (await res.json()) as {
         job: {
           status: string
-          providerId: string
-          modelId: string
-          executionMode?: string
           fallbackUsed?: boolean
-          fallbackReasonCode?: string | null
-          upstreamErrorCode?: string | null
+          errorCode?: string | null
         }
       }
-      expect(json.job.status).toBe('completed')
-      expect(json.job.providerId).toBe('mock')
-      expect(json.job.modelId).toBe('mock-synthetic-v1')
-      expect(json.job.executionMode).toBe('synthetic_fallback')
-      expect(json.job.fallbackUsed).toBe(true)
-      expect(json.job.fallbackReasonCode).toBe('GEMINI_FREE_RATE_LIMITED')
-      expect(json.job.upstreamErrorCode).toBe('GEMINI_FREE_RATE_LIMITED')
+      expect(json.job.status).toBe('deferred')
+      expect(json.job.fallbackUsed).toBe(false)
+      expect(json.job.errorCode).toBe('GEMINI_LIVE_DISABLED_IN_SANDBOX')
+      expect(fetchCalls).toBe(0)
+
+      // Direct uninjected GeminiFreeSyntheticProvider ALSO blocks default globalThis.fetch
+      const uninjectedGemini = new GeminiFreeSyntheticProvider({
+        apiKey: secretKey,
+        modelId: 'gemini-2.5-flash-lite',
+      })
+      const uninjectedRes = await uninjectedGemini.generateStructuredPlan({
+        userId: 'u1',
+        jobId: 'j_uninjected',
+        agentKey: 'study_agent',
+        modelId: 'gemini-2.5-flash-lite',
+        maxOutputTokens: 500,
+        syntheticContext: {
+          synthetic: true,
+          timezone: 'Asia/Ho_Chi_Minh',
+          focusGoals: ['Study'],
+          studySubjects: ['Algorithms'],
+          tftFocusAreas: [],
+          availableMinutesToday: 45,
+          sourceVersion: 1,
+        },
+        instruction: 'Must fail closed without injected stub',
+      })
+      expect(uninjectedRes.ok).toBe(false)
+      expect(uninjectedRes.errorCode).toBe('GEMINI_LIVE_DISABLED_IN_SANDBOX')
+      expect(fetchCalls).toBe(0)
     } finally {
       globalThis.fetch = originalFetch
     }

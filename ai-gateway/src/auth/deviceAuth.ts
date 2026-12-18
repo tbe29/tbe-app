@@ -1,5 +1,11 @@
 import { base64ToBytes, bytesToBase64, toArrayBuffer } from '../crypto/envelopeCrypto.ts'
 import type { AuthenticatedContext, GatewayEnv, JwtClaims } from '../types.ts'
+import {
+  formatDefaultLocalOwnerPrincipal,
+  OWNER_PRINCIPAL_PATTERN,
+  resolveConfiguredGatewayOwnerPrincipal,
+  validateOwnerPrincipalId,
+} from './ownerPrincipal.ts'
 
 const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder()
@@ -118,6 +124,7 @@ export async function signShortLivedJwt(params: {
   secret: string
   userId: string
   deviceId: string
+  ownerPrincipalId?: string
   tokenVersion: number
   nowSeconds: number
   ttlSeconds?: number
@@ -130,6 +137,7 @@ export async function signShortLivedJwt(params: {
     aud: JWT_AUDIENCE,
     sub: params.userId,
     dev: params.deviceId,
+    own: params.ownerPrincipalId ?? formatDefaultLocalOwnerPrincipal(params.userId),
     ver: params.tokenVersion,
     jti: crypto.randomUUID(),
     iat: params.nowSeconds,
@@ -201,6 +209,8 @@ export async function verifyShortLivedJwt(params: {
     claims.aud !== JWT_AUDIENCE ||
     typeof claims.sub !== 'string' ||
     typeof claims.dev !== 'string' ||
+    (claims.own !== undefined &&
+      (typeof claims.own !== 'string' || !OWNER_PRINCIPAL_PATTERN.test(claims.own))) ||
     typeof claims.ver !== 'number' ||
     typeof claims.exp !== 'number' ||
     typeof claims.iat !== 'number'
@@ -216,42 +226,69 @@ export async function verifyShortLivedJwt(params: {
 
 export async function createPairingCodeInDb(params: {
   db: D1Database
+  env?: GatewayEnv
   userId: string
+  ownerPrincipalId?: string
   label: string
   rawCode: string
   nowMs: number
   ttlSeconds?: number
-}): Promise<{ codeHash: string; expiresAt: string }> {
+}): Promise<{ codeHash: string; ownerPrincipalId: string; expiresAt: string }> {
+  const configured = resolveConfiguredGatewayOwnerPrincipal(params.env)
+  let resolvedOwner: string
+  if (configured) {
+    if (params.ownerPrincipalId && validateOwnerPrincipalId(params.ownerPrincipalId) !== configured) {
+      throw new DeviceAuthError(
+        403,
+        'OWNER_PRINCIPAL_MISMATCH',
+        'ownerPrincipalId không khớp GATEWAY_OWNER_PRINCIPAL_ID phía server.'
+      )
+    }
+    resolvedOwner = configured
+  } else if (params.ownerPrincipalId) {
+    resolvedOwner = validateOwnerPrincipalId(params.ownerPrincipalId)
+  } else {
+    resolvedOwner = formatDefaultLocalOwnerPrincipal(params.userId)
+  }
+
   const codeHash = await sha256Hex(params.rawCode)
   const createdAt = new Date(params.nowMs).toISOString()
   const expiresAt = new Date(params.nowMs + (params.ttlSeconds ?? 300) * 1000).toISOString()
   await params.db
     .prepare(
-      `INSERT INTO pairing_codes (code_hash, user_id, label, expires_at, used_at, created_at)
-       VALUES (?, ?, ?, ?, NULL, ?)`
+      `INSERT INTO pairing_codes (code_hash, user_id, owner_principal_id, label, expires_at, used_at, created_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?)`
     )
-    .bind(codeHash, params.userId, params.label, expiresAt, createdAt)
+    .bind(codeHash, params.userId, resolvedOwner, params.label, expiresAt, createdAt)
     .run()
-  return { codeHash, expiresAt }
+  return { codeHash, ownerPrincipalId: resolvedOwner, expiresAt }
 }
 
 export async function pairDeviceWithCode(params: {
   db: D1Database
+  env?: GatewayEnv
   pairingCode: string
   deviceLabel: string
   publicKeySpki: string
   nowMs: number
-}): Promise<{ deviceId: string; userId: string; createdAt: string }> {
+}): Promise<{ deviceId: string; userId: string; ownerPrincipalId: string; createdAt: string }> {
   await importEcdsaPublicKey(params.publicKeySpki)
+  const configured = resolveConfiguredGatewayOwnerPrincipal(params.env)
   const codeHash = await sha256Hex(params.pairingCode)
   const row = await params.db
     .prepare(
-      `SELECT code_hash, user_id, expires_at, used_at
+      `SELECT code_hash, user_id, owner_principal_id, expires_at, used_at
        FROM pairing_codes
        WHERE code_hash = ?`
     )
     .bind(codeHash)
-    .first<{ code_hash: string; user_id: string; expires_at: string; used_at: string | null }>()
+    .first<{
+      code_hash: string
+      user_id: string
+      owner_principal_id: string
+      expires_at: string
+      used_at: string | null
+    }>()
 
   if (!row || !constantTimeEqualHex(row.code_hash, codeHash)) {
     throw new DeviceAuthError(401, 'PAIRING_FAILED', 'Mã ghép nối không hợp lệ hoặc đã hết hạn.', 'INVALID_PAIRING_CODE')
@@ -261,6 +298,23 @@ export async function pairDeviceWithCode(params: {
   }
   if (Date.parse(row.expires_at) <= params.nowMs) {
     throw new DeviceAuthError(401, 'PAIRING_FAILED', 'Mã ghép nối không hợp lệ hoặc đã hết hạn.', 'PAIRING_CODE_EXPIRED')
+  }
+
+  let effectiveOwner: string
+  if (configured) {
+    if (row.owner_principal_id && row.owner_principal_id !== configured) {
+      throw new DeviceAuthError(
+        403,
+        'OWNER_PRINCIPAL_MISMATCH',
+        'Mã ghép nối thuộc chủ sở hữu khác với cấu hình Gateway.',
+        'OWNER_PRINCIPAL_MISMATCH'
+      )
+    }
+    effectiveOwner = configured
+  } else {
+    effectiveOwner = row.owner_principal_id
+      ? validateOwnerPrincipalId(row.owner_principal_id)
+      : formatDefaultLocalOwnerPrincipal(row.user_id)
   }
 
   const nowIso = new Date(params.nowMs).toISOString()
@@ -277,15 +331,30 @@ export async function pairDeviceWithCode(params: {
   }
 
   const deviceId = `dev_${crypto.randomUUID()}`
-  await params.db
-    .prepare(
-      `INSERT INTO devices (device_id, user_id, label, public_key_spki, status, token_version, created_at, last_seen_at, revoked_at)
-       VALUES (?, ?, ?, ?, 'active', 1, ?, ?, NULL)`
-    )
-    .bind(deviceId, row.user_id, params.deviceLabel, params.publicKeySpki, nowIso, nowIso)
-    .run()
+  await params.db.batch([
+    params.db
+      .prepare(
+        `INSERT INTO users (user_id, owner_principal_id, status, created_at, updated_at)
+         VALUES (?, ?, 'active', ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           owner_principal_id = CASE
+             WHEN users.owner_principal_id = '' THEN excluded.owner_principal_id
+             ELSE users.owner_principal_id
+           END,
+           updated_at = excluded.updated_at`
+      )
+      .bind(row.user_id, effectiveOwner, nowIso, nowIso),
+    params.db
+      .prepare(
+        `INSERT INTO devices (
+           device_id, user_id, owner_principal_id, label, public_key_spki,
+           status, token_version, created_at, last_seen_at, revoked_at
+         ) VALUES (?, ?, ?, ?, ?, 'active', 1, ?, ?, NULL)`
+      )
+      .bind(deviceId, row.user_id, effectiveOwner, params.deviceLabel, params.publicKeySpki, nowIso, nowIso),
+  ])
 
-  return { deviceId, userId: row.user_id, createdAt: nowIso }
+  return { deviceId, userId: row.user_id, ownerPrincipalId: effectiveOwner, createdAt: nowIso }
 }
 
 async function consumeNonceAndValidateTimestamp(params: {
@@ -338,7 +407,7 @@ export async function issueDeviceSessionJwt(params: {
 }): Promise<{ accessToken: string; expiresAt: number; userId: string }> {
   const device = await params.db
     .prepare(
-      `SELECT device_id, user_id, public_key_spki, status, token_version
+      `SELECT device_id, user_id, owner_principal_id, public_key_spki, status, token_version
        FROM devices
        WHERE device_id = ?`
     )
@@ -346,6 +415,7 @@ export async function issueDeviceSessionJwt(params: {
     .first<{
       device_id: string
       user_id: string
+      owner_principal_id: string
       public_key_spki: string
       status: 'active' | 'revoked'
       token_version: number
@@ -356,6 +426,18 @@ export async function issueDeviceSessionJwt(params: {
   }
   if (device.status === 'revoked') {
     throw new DeviceAuthError(401, 'DEVICE_REVOKED', 'Thiết bị đã bị thu hồi quyền truy cập.')
+  }
+
+  const configured = resolveConfiguredGatewayOwnerPrincipal(params.env)
+  const effectiveOwner = device.owner_principal_id
+    ? validateOwnerPrincipalId(device.owner_principal_id)
+    : configured ?? formatDefaultLocalOwnerPrincipal(device.user_id)
+  if (configured && effectiveOwner !== configured) {
+    throw new DeviceAuthError(
+      403,
+      'OWNER_PRINCIPAL_MISMATCH',
+      'Thiết bị không thuộc chủ sở hữu được cấu hình trên Gateway.'
+    )
   }
 
   const message = buildAuthChallengeMessage({
@@ -384,6 +466,7 @@ export async function issueDeviceSessionJwt(params: {
     secret: params.env.GATEWAY_JWT_SECRET ?? '',
     userId: device.user_id,
     deviceId: device.device_id,
+    ownerPrincipalId: effectiveOwner,
     tokenVersion: device.token_version,
     nowSeconds: Math.floor(params.nowMs / 1000),
     ttlSeconds: params.ttlSeconds,
@@ -434,7 +517,7 @@ export async function authenticatePopRequest(params: {
 
   const device = await params.db
     .prepare(
-      `SELECT device_id, user_id, public_key_spki, status, token_version
+      `SELECT device_id, user_id, owner_principal_id, public_key_spki, status, token_version
        FROM devices
        WHERE device_id = ?`
     )
@@ -442,6 +525,7 @@ export async function authenticatePopRequest(params: {
     .first<{
       device_id: string
       user_id: string
+      owner_principal_id: string
       public_key_spki: string
       status: 'active' | 'revoked'
       token_version: number
@@ -452,6 +536,21 @@ export async function authenticatePopRequest(params: {
   }
   if (device.status === 'revoked' || device.token_version !== claims.ver) {
     throw new DeviceAuthError(401, 'DEVICE_REVOKED', 'Phiên hoặc thiết bị đã bị thu hồi.')
+  }
+
+  const configured = resolveConfiguredGatewayOwnerPrincipal(params.env)
+  const effectiveOwner = device.owner_principal_id
+    ? validateOwnerPrincipalId(device.owner_principal_id)
+    : configured ?? formatDefaultLocalOwnerPrincipal(device.user_id)
+  if (configured && effectiveOwner !== configured) {
+    throw new DeviceAuthError(
+      403,
+      'OWNER_PRINCIPAL_MISMATCH',
+      'Thiết bị không thuộc chủ sở hữu được cấu hình trên Gateway.'
+    )
+  }
+  if (claims.own !== undefined && claims.own !== effectiveOwner) {
+    throw new DeviceAuthError(401, 'OWNER_PRINCIPAL_MISMATCH', 'Định danh chủ sở hữu trong JWT không khớp thiết bị.')
   }
 
   const bodyHashHex = await sha256Hex(params.bodyText)
@@ -483,6 +582,7 @@ export async function authenticatePopRequest(params: {
   return {
     userId: device.user_id,
     deviceId: device.device_id,
+    ownerPrincipalId: effectiveOwner,
     tokenVersion: device.token_version,
   }
 }

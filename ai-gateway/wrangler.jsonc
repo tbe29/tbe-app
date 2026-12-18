@@ -8,6 +8,10 @@
     "ENVIRONMENT": "local_synthetic_test",
     "AI_DATA_MODE": "synthetic_only",
     "AI_PROVIDER_MODE": "mock",
+    "GEMINI_LIVE_ENABLED": "false",
+    "MAX_COST_PER_REQUEST_VND": "500",
+    "MAX_JOBS_PER_MONTH": "300",
+    "GATEWAY_OWNER_PRINCIPAL_ID": "owner_local_personal_sandbox",
     "ACTIVE_KEK_VERSION": "1"
   },
   "d1_databases": [

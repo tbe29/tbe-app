@@ -570,7 +570,20 @@ describe('AI-6.12 P1 & P2 Gateway Authoritative Cost Enforcement & Fallback Tran
       .first<{ estimated_cost_vnd: number }>()
     expect(Number(ledgerRow?.estimated_cost_vnd)).toBe(0)
 
-    // Verify gemini_free_synthetic WITHOUT server-verified free tier (e.g. billing_mode mismatch / mock_free) does NOT assume 0 VND free route
+    // AI-6.14.1 HIGH-1: gemini_free_synthetic NEVER reaches globalThis.fetch when GEMINI_LIVE_ENABLED is false/unset;
+    // unverified free-tier reservation still fails closed at cost math layer too.
+    expect(() =>
+      computeWorstCaseGatewayReservationVnd({
+        providerId: 'gemini_free_synthetic',
+        modelId: 'gemini-2.5-flash-lite',
+        isPaid: false,
+        serverVerifiedFreeTier: false,
+        estimatedInputTokens: 200,
+        maxOutputTokens: 500,
+        fxVndPerUsd: null,
+      })
+    ).toThrow(CostGovernorError)
+
     await d1.db
       .prepare(`UPDATE budget_policies SET billing_mode = 'mock_free' WHERE user_id = 'usr_p1_forged'`)
       .run()
@@ -579,6 +592,7 @@ describe('AI-6.12 P1 & P2 Gateway Authoritative Cost Enforcement & Fallback Tran
         db: d1.db,
         env: createTestEnv(d1.db, {
           AI_PROVIDER_MODE: 'gemini_free_synthetic',
+          GEMINI_LIVE_ENABLED: 'false',
           GEMINI_API_KEY: 'AIzaTestFake12345',
           GEMINI_MODEL_ID: 'gemini-2.5-flash-lite',
         }),
@@ -589,21 +603,63 @@ describe('AI-6.12 P1 & P2 Gateway Authoritative Cost Enforcement & Fallback Tran
         estimatedInputTokens: 200,
         nowMs: currentNowMs,
       })
-    ).rejects.toMatchObject({ code: 'UNKNOWN_FX_CONVERSION' })
+    ).rejects.toMatchObject({ code: 'GEMINI_LIVE_DISABLED_IN_SANDBOX' })
 
-    // Default /v1/jobs on gemini_free_synthetic 429 WITHOUT AI_ALLOW_SYNTHETIC_FALLBACK fails honestly (never silently converts to Mock completed!)
+    // Default /v1/jobs on gemini_free_synthetic NEVER invokes globalThis.fetch when GEMINI_LIVE_ENABLED=false,
+    // and an injected 429 synthetic stub WITHOUT AI_ALLOW_SYNTHETIC_FALLBACK fails honestly without silent mock conversion.
     await d1.db
       .prepare(`UPDATE budget_policies SET billing_mode = 'free_synthetic_only' WHERE user_id = 'usr_p1_forged'`)
       .run()
+    let realFetchCalled = 0
     const originalFetch = globalThis.fetch
-    globalThis.fetch = (async () => new Response('rate limited', { status: 429 })) as typeof fetch
+    globalThis.fetch = (async () => {
+      realFetchCalled += 1
+      return new Response('rate limited', { status: 429 })
+    }) as typeof fetch
     try {
-      const noFallbackEnv = createTestEnv(d1.db, {
+      const noLiveEnv = createTestEnv(d1.db, {
         AI_PROVIDER_MODE: 'gemini_free_synthetic',
+        GEMINI_LIVE_ENABLED: 'false',
         GEMINI_API_KEY: 'AIzaTestFake12345',
         GEMINI_MODEL_ID: 'gemini-2.5-flash-lite',
       })
-      const rNoFallback = await handler.fetch(
+      const rBlockedLive = await handler.fetch(
+        await client.signedRequest({
+          method: 'POST',
+          path: '/v1/jobs',
+          body: {
+            synthetic: true,
+            idempotencyKey: 'no-live-fetch-blocked',
+            jobType: 'study_drill',
+            agentKey: 'study_agent',
+            priority: 'P2',
+            instruction: 'Must block outbound fetch when GEMINI_LIVE_ENABLED=false',
+          },
+          nowMs: currentNowMs,
+        }),
+        noLiveEnv
+      )
+      expect(rBlockedLive.status).toBe(201)
+      const jBlockedLive = (await rBlockedLive.json()) as {
+        job: { status: string; fallbackUsed?: boolean; errorCode?: string | null }
+      }
+      expect(jBlockedLive.job.status).toBe('deferred')
+      expect(jBlockedLive.job.fallbackUsed).toBe(false)
+      expect(jBlockedLive.job.errorCode).toBe('GEMINI_LIVE_DISABLED_IN_SANDBOX')
+      expect(realFetchCalled).toBe(0)
+
+      await d1.db
+        .prepare(`UPDATE budget_policies SET billing_mode = 'mock_free' WHERE user_id = 'usr_p1_forged'`)
+        .run()
+      const stub429Handler = createGatewayHandler({
+        nowMs: () => currentNowMs,
+        providerOverride: new GeminiFreeSyntheticProvider({
+          apiKey: 'AIzaTestFake12345',
+          modelId: 'gemini-2.5-flash-lite',
+          fetcher: async () => new Response('rate limited', { status: 429 }),
+        }),
+      })
+      const rNoFallback = await stub429Handler.fetch(
         await client.signedRequest({
           method: 'POST',
           path: '/v1/jobs',
@@ -615,9 +671,9 @@ describe('AI-6.12 P1 & P2 Gateway Authoritative Cost Enforcement & Fallback Tran
             priority: 'P2',
             instruction: 'Do not mask 429',
           },
-          nowMs: currentNowMs,
+          nowMs: currentNowMs + 1000,
         }),
-        noFallbackEnv
+        d1.env
       )
       expect(rNoFallback.status).toBe(201)
       const jNoFallback = (await rNoFallback.json()) as {
@@ -634,6 +690,7 @@ describe('AI-6.12 P1 & P2 Gateway Authoritative Cost Enforcement & Fallback Tran
       expect(jNoFallback.job.upstreamErrorCode).toBe('GEMINI_FREE_RATE_LIMITED')
       expect(jNoFallback.job.failureCategory).toBe('provider_unavailable')
       expect(jNoFallback.job.errorCode).toBe('GEMINI_FREE_RATE_LIMITED')
+      expect(realFetchCalled).toBe(0)
     } finally {
       globalThis.fetch = originalFetch
     }

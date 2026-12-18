@@ -80,22 +80,71 @@ export function validateSyntheticOnlySandboxRequest(request: AiGenerateRequest):
   return { ok: true }
 }
 
+const REAL_GLOBAL_FETCH_REF: typeof fetch | undefined =
+  typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined
+
 export class GeminiFreeSyntheticProvider implements AiProvider {
   readonly providerId = 'gemini_free_synthetic' as const
   readonly isPaid = false
   private readonly apiKey: string
   private readonly modelId: string
-  private readonly fetcher: typeof fetch
+  private readonly injectedFetcher?: typeof fetch
+  private readonly liveEnabled: boolean
   private readonly timeoutMs: number
 
-  constructor(params: { apiKey: string; modelId: string; fetcher?: typeof fetch; timeoutMs?: number }) {
+  constructor(params: {
+    apiKey: string
+    modelId: string
+    fetcher?: typeof fetch
+    liveEnabled?: boolean
+    timeoutMs?: number
+  }) {
     this.apiKey = params.apiKey
     this.modelId = params.modelId
-    this.fetcher = params.fetcher ?? fetch
+    this.injectedFetcher = params.fetcher
+    this.liveEnabled = params.liveEnabled === true
     this.timeoutMs = Math.max(200, Math.min(30_000, params.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS))
   }
 
   async generateStructuredPlan(request: AiGenerateRequest): Promise<AiGenerateResult> {
+    const hasExplicitStubFetcher =
+      typeof this.injectedFetcher === 'function' &&
+      this.injectedFetcher !== REAL_GLOBAL_FETCH_REF &&
+      this.injectedFetcher !== globalThis.fetch
+
+    if (!this.liveEnabled && !hasExplicitStubFetcher) {
+      return {
+        ok: false,
+        providerId: this.providerId,
+        modelId: this.modelId,
+        isPaid: false,
+        rawText: '',
+        parsed: null,
+        inputTokens: 0,
+        outputTokens: 0,
+        estimatedCostVnd: 0,
+        errorCode: 'GEMINI_LIVE_DISABLED_IN_SANDBOX',
+        errorMessage:
+          'GEMINI_LIVE_ENABLED=false: GeminiFreeSyntheticProvider bị khóa không được gọi fetch thật (fail closed).',
+      }
+    }
+
+    if (!this.injectedFetcher) {
+      return {
+        ok: false,
+        providerId: this.providerId,
+        modelId: this.modelId,
+        isPaid: false,
+        rawText: '',
+        parsed: null,
+        inputTokens: 0,
+        outputTokens: 0,
+        estimatedCostVnd: 0,
+        errorCode: 'GEMINI_LIVE_DISABLED_IN_SANDBOX',
+        errorMessage: 'Không có transport giả lập được cấp phép; chặn kết nối mạng thật.',
+      }
+    }
+
     const isolationCheck = validateSyntheticOnlySandboxRequest(request)
     if (!isolationCheck.ok) {
       return {
@@ -140,7 +189,7 @@ export class GeminiFreeSyntheticProvider implements AiProvider {
     const timer = setTimeout(() => controller.abort('timeout'), this.timeoutMs)
 
     try {
-      const response = await this.fetcher(endpoint, {
+      const response = await this.injectedFetcher(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

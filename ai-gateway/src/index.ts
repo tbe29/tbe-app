@@ -19,6 +19,7 @@ import {
   pairDeviceWithCode,
   revokeDeviceInDb,
 } from './auth/deviceAuth.ts'
+import { buildOwnerEmergencyStateKey, OwnerPrincipalError } from './auth/ownerPrincipal.ts'
 import {
   assertAgentStateAllowsExecution,
   CostGovernorError,
@@ -201,6 +202,7 @@ export function createGatewayHandler(options?: WorkerRuntimeOptions) {
           }
           const result = await pairDeviceWithCode({
             db: env.DB,
+            env,
             pairingCode: parsed.pairingCode.trim(),
             deviceLabel: parsed.deviceLabel.trim(),
             publicKeySpki: parsed.publicKeySpki.trim(),
@@ -496,7 +498,9 @@ export function createGatewayHandler(options?: WorkerRuntimeOptions) {
           }
           const deleted = await deleteCloudWorkspacePreservingMonthlyBudget({
             db: env.DB,
+            env,
             userId: auth.userId,
+            ownerPrincipalId: auth.ownerPrincipalId,
             nowMs,
           })
           await logSecurityEvent({
@@ -523,16 +527,31 @@ export function createGatewayHandler(options?: WorkerRuntimeOptions) {
           }
           const nextMode = parsed.enabled ? 'emergency_stop' : 'active'
           const nowIso = new Date(nowMs).toISOString()
-          await env.DB
-            .prepare(
-              `INSERT INTO agent_state (user_id, agent_key, mode, updated_at)
-               VALUES (?, ?, ?, ?)
-               ON CONFLICT(user_id, agent_key) DO UPDATE SET
-                 mode = excluded.mode,
-                 updated_at = excluded.updated_at`
+          const stopStmts: D1PreparedStatement[] = [
+            env.DB
+              .prepare(
+                `INSERT INTO agent_state (user_id, agent_key, mode, updated_at)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(user_id, agent_key) DO UPDATE SET
+                   mode = excluded.mode,
+                   updated_at = excluded.updated_at`
+              )
+              .bind(auth.userId, parsed.agentKey, nextMode, nowIso),
+          ]
+          if (parsed.agentKey === '*') {
+            stopStmts.push(
+              env.DB
+                .prepare(
+                  `INSERT INTO agent_state (user_id, agent_key, mode, updated_at)
+                   VALUES (?, '*', ?, ?)
+                   ON CONFLICT(user_id, agent_key) DO UPDATE SET
+                     mode = excluded.mode,
+                     updated_at = excluded.updated_at`
+                )
+                .bind(buildOwnerEmergencyStateKey(auth.ownerPrincipalId), nextMode, nowIso)
             )
-            .bind(auth.userId, parsed.agentKey, nextMode, nowIso)
-            .run()
+          }
+          await env.DB.batch(stopStmts)
 
           // Immediate effect (never debounced): defer pending non-P0 jobs right away when Emergency Stop turns ON
           if (parsed.enabled) {
@@ -848,6 +867,9 @@ export function createGatewayHandler(options?: WorkerRuntimeOptions) {
           )
         }
         if (err instanceof CostGovernorError) {
+          return jsonResponse({ ok: false, code: err.code, message: err.message }, err.status)
+        }
+        if (err instanceof OwnerPrincipalError) {
           return jsonResponse({ ok: false, code: err.code, message: err.message }, err.status)
         }
         if (err instanceof WorkspaceAccessError) {

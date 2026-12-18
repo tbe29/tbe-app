@@ -22,6 +22,14 @@ import {
   type LocalBackgroundAgentSnapshot,
 } from './backgroundAgentLocal'
 import {
+  AI_DEFAULT_DAILY_HARD_CAP_VND,
+  AI_DEFAULT_MAX_COST_PER_REQUEST_VND,
+  AI_DEFAULT_MAX_JOBS_PER_DAY,
+  AI_DEFAULT_MAX_JOBS_PER_MONTH,
+  AI_DEFAULT_MAX_OUTPUT_TOKENS,
+  AI_DEFAULT_MAX_TOKENS_PER_CALL,
+  AI_INTERNAL_STOP_VND,
+  AI_MONTHLY_HARD_CAP_VND,
   getDefaultLocalBudgetPolicy,
   LocalCostGovernor,
   type CostStatusSummary,
@@ -117,10 +125,107 @@ export function loadPersistedAiControlState(): PersistedAiControlState {
     }
     const defaultBudget = getDefaultLocalBudgetPolicy()
     const rawBudget = parsed.budgetPolicy as Partial<LocalBudgetPolicyState> | undefined
-    const budgetCorrupted =
+    const budgetTypeBad =
       !rawBudget ||
       typeof rawBudget !== 'object' ||
       (rawBudget.emergencyStop !== undefined && typeof rawBudget.emergencyStop !== 'boolean')
+
+    let numericFieldCorrupted = false
+    const clampBudgetField = (
+      rawVal: unknown,
+      defVal: number,
+      ceiling: number,
+      minVal = 0
+    ): number => {
+      if (rawVal === undefined) return Math.min(defVal, ceiling)
+      if (typeof rawVal !== 'number' || !Number.isFinite(rawVal) || rawVal < minVal) {
+        numericFieldCorrupted = true
+        return Math.min(defVal, ceiling)
+      }
+      return Math.min(ceiling, Math.floor(rawVal))
+    }
+
+    const monthlyHardCapVnd = clampBudgetField(
+      rawBudget?.monthlyHardCapVnd,
+      defaultBudget.monthlyHardCapVnd,
+      AI_MONTHLY_HARD_CAP_VND
+    )
+    const internalStopVnd = clampBudgetField(
+      rawBudget?.internalStopVnd,
+      defaultBudget.internalStopVnd,
+      Math.min(AI_INTERNAL_STOP_VND, monthlyHardCapVnd)
+    )
+    const dailyHardCapVnd = clampBudgetField(
+      rawBudget?.dailyHardCapVnd,
+      defaultBudget.dailyHardCapVnd,
+      Math.min(AI_DEFAULT_DAILY_HARD_CAP_VND, monthlyHardCapVnd)
+    )
+    const maxCostPerRequestVnd = clampBudgetField(
+      rawBudget?.maxCostPerRequestVnd,
+      defaultBudget.maxCostPerRequestVnd,
+      AI_DEFAULT_MAX_COST_PER_REQUEST_VND,
+      1
+    )
+    const maxJobsPerDay = clampBudgetField(
+      rawBudget?.maxJobsPerDay,
+      defaultBudget.maxJobsPerDay,
+      AI_DEFAULT_MAX_JOBS_PER_DAY
+    )
+    const maxJobsPerMonth = clampBudgetField(
+      rawBudget?.maxJobsPerMonth,
+      defaultBudget.maxJobsPerMonth,
+      AI_DEFAULT_MAX_JOBS_PER_MONTH
+    )
+    const maxTokensPerCall = clampBudgetField(
+      rawBudget?.maxTokensPerCall,
+      defaultBudget.maxTokensPerCall,
+      AI_DEFAULT_MAX_TOKENS_PER_CALL,
+      1
+    )
+    const maxOutputTokens = clampBudgetField(
+      rawBudget?.maxOutputTokens,
+      defaultBudget.maxOutputTokens,
+      AI_DEFAULT_MAX_OUTPUT_TOKENS,
+      1
+    )
+
+    let fxVndPerUsd: number | null = null
+    if (rawBudget?.fxVndPerUsd !== undefined && rawBudget.fxVndPerUsd !== null) {
+      if (
+        typeof rawBudget.fxVndPerUsd !== 'number' ||
+        !Number.isFinite(rawBudget.fxVndPerUsd) ||
+        rawBudget.fxVndPerUsd <= 0
+      ) {
+        numericFieldCorrupted = true
+        fxVndPerUsd = null
+      } else {
+        fxVndPerUsd = rawBudget.fxVndPerUsd
+      }
+    }
+
+    const rawLedger = Array.isArray(parsed.usageLedger) ? parsed.usageLedger.slice(-100) : []
+    const validLedger: LocalUsageLedgerEntry[] = []
+    for (const item of rawLedger) {
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        typeof item.estimatedCostVnd !== 'number' ||
+        !Number.isFinite(item.estimatedCostVnd) ||
+        item.estimatedCostVnd < 0 ||
+        typeof item.inputTokens !== 'number' ||
+        !Number.isFinite(item.inputTokens) ||
+        item.inputTokens < 0 ||
+        typeof item.outputTokens !== 'number' ||
+        !Number.isFinite(item.outputTokens) ||
+        item.outputTokens < 0
+      ) {
+        numericFieldCorrupted = true
+      } else {
+        validLedger.push(item)
+      }
+    }
+
+    const budgetCorrupted = budgetTypeBad || numericFieldCorrupted
     const resolvedEmergencyStop = budgetCorrupted ? true : rawBudget?.emergencyStop === true
     const emergencyStopStatus: PersistedAiControlState['emergencyStopStatus'] = budgetCorrupted
       ? 'unknown_fail_closed'
@@ -139,12 +244,21 @@ export function loadPersistedAiControlState(): PersistedAiControlState {
       budgetPolicy: {
         ...defaultBudget,
         ...(rawBudget ?? {}),
-        monthlyHardCapVnd: Math.min(50_000, Number(rawBudget?.monthlyHardCapVnd ?? 50_000)),
-        internalStopVnd: Math.min(45_000, Number(rawBudget?.internalStopVnd ?? 45_000)),
+        monthlyHardCapVnd,
+        internalStopVnd,
+        dailyHardCapVnd,
+        maxCostPerRequestVnd,
+        maxJobsPerDay,
+        maxJobsPerMonth,
+        maxTokensPerCall,
+        maxOutputTokens,
+        fxVndPerUsd,
         paidProviderLocked: rawBudget?.paidProviderLocked !== false,
+        billingVerified: rawBudget?.billingVerified === true,
+        providerKillSwitch: rawBudget?.providerKillSwitch === true,
         emergencyStop: resolvedEmergencyStop,
       },
-      usageLedger: Array.isArray(parsed.usageLedger) ? parsed.usageLedger.slice(-100) : [],
+      usageLedger: validLedger,
       auditTrail: Array.isArray(parsed.auditTrail) ? parsed.auditTrail.slice(-80) : [],
       backgroundAgent: parsed.backgroundAgent
         ? {

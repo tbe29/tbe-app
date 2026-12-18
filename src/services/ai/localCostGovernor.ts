@@ -131,6 +131,20 @@ export function computeFailClosedCostVnd(params: {
   outputTokens: number
   fxVndPerUsd: number | null
 }): number {
+  if (
+    typeof params.inputTokens !== 'number' ||
+    !Number.isFinite(params.inputTokens) ||
+    params.inputTokens < 0 ||
+    typeof params.outputTokens !== 'number' ||
+    !Number.isFinite(params.outputTokens) ||
+    params.outputTokens < 0
+  ) {
+    throw new AiPipelineError({
+      code: 'INVALID_USAGE_TOKENS',
+      category: 'budget_blocked',
+      message: 'Số lượng token đầu vào/đầu ra không hợp lệ (fail closed).',
+    })
+  }
   if (!params.isPaid) {
     return 0
   }
@@ -160,10 +174,88 @@ export function computeFailClosedCostVnd(params: {
   }
 
   const usd =
-    (Math.max(0, params.inputTokens) * capability.paidInputUsdPer1MTokens +
-      Math.max(0, params.outputTokens) * capability.paidOutputUsdPer1MTokens) /
+    (params.inputTokens * capability.paidInputUsdPer1MTokens +
+      params.outputTokens * capability.paidOutputUsdPer1MTokens) /
     1_000_000
   return Math.ceil(usd * params.fxVndPerUsd)
+}
+
+function sanitizeAndClampLocalPolicy(
+  candidate: Partial<LocalBudgetPolicyState>,
+  base: LocalBudgetPolicyState
+): LocalBudgetPolicyState {
+  const clamp = (rawVal: unknown, fallbackVal: number, ceiling: number, minVal = 0): number => {
+    if (rawVal === undefined) return Math.min(ceiling, Math.max(minVal, Math.floor(fallbackVal)))
+    if (typeof rawVal !== 'number' || !Number.isFinite(rawVal) || rawVal < minVal) {
+      throw new AiPipelineError({
+        code: 'INVALID_BUDGET_POLICY',
+        category: 'budget_blocked',
+        message: 'Cấu hình ngân sách chứa giá trị số không hợp lệ (fail closed).',
+      })
+    }
+    return Math.min(ceiling, Math.floor(rawVal))
+  }
+
+  const monthlyHardCapVnd = clamp(candidate.monthlyHardCapVnd, base.monthlyHardCapVnd, AI_MONTHLY_HARD_CAP_VND)
+  const internalStopVnd = clamp(
+    candidate.internalStopVnd,
+    base.internalStopVnd,
+    Math.min(AI_INTERNAL_STOP_VND, monthlyHardCapVnd)
+  )
+  const dailyHardCapVnd = clamp(
+    candidate.dailyHardCapVnd,
+    base.dailyHardCapVnd,
+    Math.min(AI_DEFAULT_DAILY_HARD_CAP_VND, monthlyHardCapVnd)
+  )
+  const maxCostPerRequestVnd = clamp(
+    candidate.maxCostPerRequestVnd,
+    base.maxCostPerRequestVnd,
+    AI_DEFAULT_MAX_COST_PER_REQUEST_VND,
+    1
+  )
+  const maxJobsPerDay = clamp(candidate.maxJobsPerDay, base.maxJobsPerDay, AI_DEFAULT_MAX_JOBS_PER_DAY)
+  const maxJobsPerMonth = clamp(candidate.maxJobsPerMonth, base.maxJobsPerMonth, AI_DEFAULT_MAX_JOBS_PER_MONTH)
+  const maxTokensPerCall = clamp(candidate.maxTokensPerCall, base.maxTokensPerCall, AI_DEFAULT_MAX_TOKENS_PER_CALL, 1)
+  const maxOutputTokens = clamp(candidate.maxOutputTokens, base.maxOutputTokens, AI_DEFAULT_MAX_OUTPUT_TOKENS, 1)
+
+  let fxVndPerUsd: number | null = base.fxVndPerUsd
+  if ('fxVndPerUsd' in candidate) {
+    if (candidate.fxVndPerUsd === null || candidate.fxVndPerUsd === undefined) {
+      fxVndPerUsd = null
+    } else if (
+      typeof candidate.fxVndPerUsd !== 'number' ||
+      !Number.isFinite(candidate.fxVndPerUsd) ||
+      candidate.fxVndPerUsd <= 0
+    ) {
+      throw new AiPipelineError({
+        code: 'INVALID_BUDGET_POLICY',
+        category: 'budget_blocked',
+        message: 'Tỷ giá fxVndPerUsd không hợp lệ (fail closed).',
+      })
+    } else {
+      fxVndPerUsd = candidate.fxVndPerUsd
+    }
+  }
+
+  return {
+    monthlyHardCapVnd,
+    internalStopVnd,
+    dailyHardCapVnd,
+    maxCostPerRequestVnd,
+    maxJobsPerDay,
+    maxJobsPerMonth,
+    maxTokensPerCall,
+    maxOutputTokens,
+    paidProviderLocked:
+      candidate.paidProviderLocked !== undefined ? candidate.paidProviderLocked === true : base.paidProviderLocked,
+    billingVerified:
+      candidate.billingVerified !== undefined ? candidate.billingVerified === true : base.billingVerified,
+    emergencyStop:
+      candidate.emergencyStop !== undefined ? candidate.emergencyStop === true : base.emergencyStop,
+    providerKillSwitch:
+      candidate.providerKillSwitch !== undefined ? candidate.providerKillSwitch === true : base.providerKillSwitch,
+    fxVndPerUsd,
+  }
 }
 
 export class LocalCostGovernor {
@@ -175,7 +267,13 @@ export class LocalCostGovernor {
     policy?: Partial<LocalBudgetPolicyState>
     ledger?: LocalUsageLedgerEntry[]
   }) {
-    this.policy = { ...getDefaultLocalBudgetPolicy(), ...(initial?.policy ?? {}) }
+    const def = getDefaultLocalBudgetPolicy()
+    try {
+      this.policy = sanitizeAndClampLocalPolicy(initial?.policy ?? {}, def)
+    } catch {
+      // Fail closed if persisted policy contained invalid values
+      this.policy = { ...def, emergencyStop: true, paidProviderLocked: true }
+    }
     this.ledger = [...(initial?.ledger ?? [])]
   }
 
@@ -184,19 +282,7 @@ export class LocalCostGovernor {
   }
 
   updatePolicy(patch: Partial<LocalBudgetPolicyState>): LocalBudgetPolicyState {
-    this.policy = {
-      ...this.policy,
-      ...patch,
-      // Hard safety ceiling: monthlyHardCapVnd can never exceed 50,000 VND
-      monthlyHardCapVnd: Math.min(
-        AI_MONTHLY_HARD_CAP_VND,
-        Math.max(0, Math.floor(patch.monthlyHardCapVnd ?? this.policy.monthlyHardCapVnd))
-      ),
-      internalStopVnd: Math.min(
-        AI_INTERNAL_STOP_VND,
-        Math.max(0, Math.floor(patch.internalStopVnd ?? this.policy.internalStopVnd))
-      ),
-    }
+    this.policy = sanitizeAndClampLocalPolicy(patch, this.policy)
     return this.getPolicy()
   }
 
@@ -310,12 +396,40 @@ export class LocalCostGovernor {
       }
     }
 
-    if (params.estimatedInputTokens > this.policy.maxTokensPerCall) {
+    if (
+      typeof params.estimatedInputTokens !== 'number' ||
+      !Number.isFinite(params.estimatedInputTokens) ||
+      params.estimatedInputTokens < 0 ||
+      typeof params.maxOutputTokens !== 'number' ||
+      !Number.isFinite(params.maxOutputTokens) ||
+      params.maxOutputTokens < 0
+    ) {
+      throw new AiPipelineError({
+        code: 'INVALID_USAGE_TOKENS',
+        category: 'budget_blocked',
+        correlationId: params.correlationId,
+        message: 'Tham số token không hợp lệ (fail closed).',
+      })
+    }
+
+    const effectivePolicy = sanitizeAndClampLocalPolicy(this.policy, getDefaultLocalBudgetPolicy())
+    for (const entry of this.ledger) {
+      if (typeof entry.estimatedCostVnd !== 'number' || !Number.isFinite(entry.estimatedCostVnd) || entry.estimatedCostVnd < 0) {
+        throw new AiPipelineError({
+          code: 'INVALID_BUDGET_STATE',
+          category: 'budget_blocked',
+          correlationId: params.correlationId,
+          message: 'Sổ cái chi phí bị hỏng (fail closed).',
+        })
+      }
+    }
+
+    if (params.estimatedInputTokens > effectivePolicy.maxTokensPerCall) {
       throw new AiPipelineError({
         code: 'TOKEN_LIMIT_EXCEEDED',
         category: 'budget_blocked',
         correlationId: params.correlationId,
-        message: `Ước lượng ${params.estimatedInputTokens} tokens vượt giới hạn ${this.policy.maxTokensPerCall}/lần gọi.`,
+        message: `Ước lượng ${params.estimatedInputTokens} tokens vượt giới hạn ${effectivePolicy.maxTokensPerCall}/lần gọi.`,
       })
     }
 
@@ -323,44 +437,49 @@ export class LocalCostGovernor {
       modelId: params.modelId,
       isPaid: params.isPaid,
       inputTokens: params.estimatedInputTokens,
-      outputTokens: Math.min(this.policy.maxOutputTokens, params.maxOutputTokens),
-      fxVndPerUsd: this.policy.fxVndPerUsd,
+      outputTokens: Math.min(effectivePolicy.maxOutputTokens, params.maxOutputTokens),
+      fxVndPerUsd: effectivePolicy.fxVndPerUsd,
     })
 
-    if (worstCaseVnd > this.policy.maxCostPerRequestVnd) {
+    if (worstCaseVnd > effectivePolicy.maxCostPerRequestVnd) {
       throw new AiPipelineError({
         code: 'PER_REQUEST_COST_LIMIT_EXCEEDED',
         category: 'budget_blocked',
         correlationId: params.correlationId,
-        message: `Chi phí tối đa 1 request (${worstCaseVnd} VND) vượt trần ${this.policy.maxCostPerRequestVnd} VND.`,
+        message: `Chi phí tối đa 1 request (${worstCaseVnd} VND) vượt trần ${effectivePolicy.maxCostPerRequestVnd} VND.`,
       })
     }
 
     const summary = this.getSummary(nowIso)
-    if (summary.dailyCallsCount + this.reservations.size >= this.policy.maxJobsPerDay) {
+    if (summary.dailyCallsCount + this.reservations.size >= effectivePolicy.maxJobsPerDay) {
       throw new AiPipelineError({
         code: 'DAILY_JOB_LIMIT_REACHED',
         category: 'budget_blocked',
         correlationId: params.correlationId,
-        message: `Đã đạt giới hạn ${this.policy.maxJobsPerDay} lượt AI/ngày.`,
+        message: `Đã đạt giới hạn ${effectivePolicy.maxJobsPerDay} lượt AI/ngày.`,
       })
     }
-    if (summary.monthlyCallsCount + this.reservations.size >= this.policy.maxJobsPerMonth) {
+    if (summary.monthlyCallsCount + this.reservations.size >= effectivePolicy.maxJobsPerMonth) {
       throw new AiPipelineError({
         code: 'MONTHLY_JOB_LIMIT_REACHED',
         category: 'budget_blocked',
         correlationId: params.correlationId,
-        message: `Đã đạt giới hạn ${this.policy.maxJobsPerMonth} lượt AI/tháng.`,
+        message: `Đã đạt giới hạn ${effectivePolicy.maxJobsPerMonth} lượt AI/tháng.`,
       })
     }
 
     const projectedMonthly = summary.monthlySpentVnd + summary.monthlyReservedVnd + worstCaseVnd
-    if (projectedMonthly >= this.policy.internalStopVnd && worstCaseVnd > 0) {
+    if (projectedMonthly >= effectivePolicy.monthlyHardCapVnd && worstCaseVnd > 0) {
       throw new AiPipelineError({
-        code:
-          projectedMonthly >= this.policy.monthlyHardCapVnd
-            ? 'MONTHLY_HARD_CAP_REACHED'
-            : 'INTERNAL_STOP_THRESHOLD_REACHED',
+        code: 'MONTHLY_HARD_CAP_REACHED',
+        category: 'budget_blocked',
+        correlationId: params.correlationId,
+        message: `Ngân sách dự kiến (${projectedMonthly} VND) chạm trần cứng tháng ${effectivePolicy.monthlyHardCapVnd} VND.`,
+      })
+    }
+    if (projectedMonthly >= effectivePolicy.internalStopVnd && worstCaseVnd > 0) {
+      throw new AiPipelineError({
+        code: 'INTERNAL_STOP_THRESHOLD_REACHED',
         category: 'budget_blocked',
         correlationId: params.correlationId,
         message: `Ngân sách dự kiến (${projectedMonthly} VND) chạm ngưỡng dừng bảo vệ.`,
@@ -370,12 +489,12 @@ export class LocalCostGovernor {
     const dailyReservedVnd = Array.from(this.reservations.values())
       .filter((r) => r.dateKey === dateKey)
       .reduce((sum, r) => sum + r.reservedVnd, 0)
-    if (summary.dailySpentVnd + dailyReservedVnd + worstCaseVnd > this.policy.dailyHardCapVnd && worstCaseVnd > 0) {
+    if (summary.dailySpentVnd + dailyReservedVnd + worstCaseVnd > effectivePolicy.dailyHardCapVnd && worstCaseVnd > 0) {
       throw new AiPipelineError({
         code: 'DAILY_HARD_CAP_REACHED',
         category: 'budget_blocked',
         correlationId: params.correlationId,
-        message: `Vượt hạn mức ngày ${this.policy.dailyHardCapVnd} VND.`,
+        message: `Vượt hạn mức ngày ${effectivePolicy.dailyHardCapVnd} VND.`,
       })
     }
 

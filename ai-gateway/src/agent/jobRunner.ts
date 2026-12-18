@@ -437,6 +437,7 @@ export async function createOrRetrySyntheticJob(params: CreateAndRunJobParams): 
   if (!isolationCheck.ok) {
     await reconcileAndSettleGatewayUsage({
       db: params.db,
+      env: params.env,
       reservation,
       userId: params.userId,
       jobId,
@@ -520,6 +521,7 @@ export async function createOrRetrySyntheticJob(params: CreateAndRunJobParams): 
     const errMsg = sanitizeTextForLog(err instanceof Error ? err.message : 'Unexpected provider error', params.env)
     const settled = await reconcileAndSettleGatewayUsage({
       db: params.db,
+      env: params.env,
       reservation,
       userId: params.userId,
       jobId,
@@ -550,6 +552,8 @@ export async function createOrRetrySyntheticJob(params: CreateAndRunJobParams): 
       fallbackReasonCode: null,
       upstreamErrorCode: 'PROVIDER_EXCEPTION',
       failureCategory: 'provider_unavailable',
+      diagnosticCode: toSandboxDiagnosticCode('PROVIDER_EXCEPTION'),
+      executionAttribution: buildSandboxExecutionAttribution({ prepared: true, locallyTested: true }),
       providerId: provider.providerId,
       modelId,
       pricingVersion: reservation.pricingVersion,
@@ -564,6 +568,7 @@ export async function createOrRetrySyntheticJob(params: CreateAndRunJobParams): 
   const executionMode = fallbackUsed ? 'synthetic_fallback' : baseExecutionMode
   const settledUsage = await reconcileAndSettleGatewayUsage({
     db: params.db,
+    env: params.env,
     reservation,
     userId: params.userId,
     jobId,
@@ -575,6 +580,53 @@ export async function createOrRetrySyntheticJob(params: CreateAndRunJobParams): 
     fallbackInputTokens: estimatedInputTokens,
     nowMs: params.nowMs,
   })
+
+  if (settledUsage.violationCode) {
+    const code = settledUsage.violationCode
+    const message = 'Giới hạn chi phí mỗi request hoặc dữ liệu quyết toán không hợp lệ; đã kích hoạt Emergency Stop.'
+    await params.db
+      .prepare(`UPDATE job_queue SET status = 'deferred', error_code = ?, error_message = ? WHERE job_id = ?`)
+      .bind(code, message, jobId)
+      .run()
+    await writeActionLog({
+      db: params.db,
+      keyring: keyringInfo.keysByVersion,
+      keyVersion: keyringInfo.activeVersion,
+      userId: params.userId,
+      jobId,
+      agentSource: params.agentKey,
+      actionType: params.jobType,
+      guardLevel: 'L1',
+      status: 'deferred',
+      detail: {
+        code,
+        authoritativeCostVnd: settledUsage.authoritativeCostVnd,
+        perRequestLimitVnd: settledUsage.perRequestLimitVnd,
+      },
+      nowMs: params.nowMs,
+    })
+    return {
+      jobId,
+      deduplicated: false,
+      status: 'deferred',
+      retryCount: currentRetryCount,
+      executionMode,
+      fallbackUsed,
+      fallbackReasonCode,
+      upstreamErrorCode,
+      failureCategory: 'budget_denied',
+      diagnosticCode: toSandboxDiagnosticCode(code),
+      executionAttribution: buildSandboxExecutionAttribution({ prepared: true, locallyTested: true }),
+      providerId: aiResult.providerId,
+      modelId: aiResult.modelId,
+      pricingVersion: reservation.pricingVersion,
+      reservedVnd: reservation.estimatedReserveVnd,
+      estimatedCostVnd: settledUsage.authoritativeCostVnd,
+      errorCode: code,
+      errorMessage: message,
+      plan: null,
+    }
+  }
 
   // Mid-flight Emergency Stop check before committing any output or action log
   try {
@@ -615,6 +667,8 @@ export async function createOrRetrySyntheticJob(params: CreateAndRunJobParams): 
       fallbackReasonCode,
       upstreamErrorCode,
       failureCategory: classifyProviderFailure(code),
+      diagnosticCode: toSandboxDiagnosticCode(code),
+      executionAttribution: buildSandboxExecutionAttribution({ prepared: true, locallyTested: true }),
       providerId: aiResult.providerId,
       modelId: aiResult.modelId,
       pricingVersion: reservation.pricingVersion,
@@ -647,6 +701,8 @@ export async function createOrRetrySyntheticJob(params: CreateAndRunJobParams): 
       fallbackReasonCode: null,
       upstreamErrorCode: errCode,
       failureCategory: classifyProviderFailure(errCode),
+      diagnosticCode: toSandboxDiagnosticCode(errCode),
+      executionAttribution: buildSandboxExecutionAttribution({ prepared: true, locallyTested: true }),
       providerId: aiResult.providerId,
       modelId: aiResult.modelId,
       pricingVersion: reservation.pricingVersion,

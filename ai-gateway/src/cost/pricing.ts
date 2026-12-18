@@ -208,6 +208,18 @@ export function preflightSandboxModelPricing(params: {
   | { ok: false; code: string; message: string; pricingVerificationStatus: PricingVerificationStatus } {
   const entry = GATEWAY_MODEL_PRICING[params.modelId]
   const verificationStatus = getModelPricingVerificationStatus(params.modelId)
+  if (
+    typeof params.maxOutputTokens !== 'number' ||
+    !Number.isFinite(params.maxOutputTokens) ||
+    params.maxOutputTokens < 0
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_USAGE_TOKENS',
+      message: 'maxOutputTokens không hợp lệ (fail closed).',
+      pricingVerificationStatus: verificationStatus,
+    }
+  }
   const calc = computeGatewayModelCostVnd({
     providerId: params.providerId,
     modelId: params.modelId,

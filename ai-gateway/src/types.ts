@@ -156,6 +156,7 @@ export interface GatewayEnv {
   MAX_JOBS_PER_MONTH?: string
   PRICING_VERIFICATION_MODE?: string
   AI_ALLOW_SYNTHETIC_FALLBACK?: string
+  GATEWAY_OWNER_PRINCIPAL_ID?: string
   [key: string]: unknown
 }
 
@@ -175,6 +176,7 @@ export interface JwtClaims {
   aud: string
   sub: string
   dev: string
+  own?: string
   ver: number
   jti: string
   iat: number
@@ -184,6 +186,7 @@ export interface JwtClaims {
 export interface AuthenticatedContext {
   userId: string
   deviceId: string
+  ownerPrincipalId: string
   tokenVersion: number
 }
 

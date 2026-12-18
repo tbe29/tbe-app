@@ -1,7 +1,6 @@
 import { CostGovernorError } from '../cost/costGovernor.ts'
 import { ALLOWED_GEMINI_SANDBOX_MODELS } from '../cost/pricing.ts'
 import type { AiProvider, GatewayEnv, SandboxDiagnosticCode } from '../types.ts'
-import { GeminiFreeSyntheticProvider } from './geminiProvider.ts'
 import { MockAiProvider } from './mockProvider.ts'
 
 export type SandboxProviderStateMode =
@@ -132,10 +131,7 @@ export function classifySandboxProviderConfiguration(env: GatewayEnv): SandboxPr
       }
     }
 
-    if (
-      effectiveMode === 'gemini_live_prepared' &&
-      !ALLOWED_GEMINI_SANDBOX_MODELS.includes(rawModel as (typeof ALLOWED_GEMINI_SANDBOX_MODELS)[number])
-    ) {
+    if (!ALLOWED_GEMINI_SANDBOX_MODELS.includes(rawModel as (typeof ALLOWED_GEMINI_SANDBOX_MODELS)[number])) {
       return {
         valid: false,
         configuredMode: effectiveMode,
@@ -150,20 +146,25 @@ export function classifySandboxProviderConfiguration(env: GatewayEnv): SandboxPr
       }
     }
 
+    // AI-6.14.1 HIGH-1: When GEMINI_LIVE_ENABLED is locked false, NEITHER gemini_free_synthetic
+    // NOR gemini_live_prepared is valid for real-network provider resolution.
     return {
-      valid: effectiveMode === 'gemini_free_synthetic',
+      valid: false,
       configuredMode: effectiveMode,
       normalizedMode: effectiveMode,
       liveEnabled: false,
-      diagnosticCode: effectiveMode === 'gemini_live_prepared' ? 'LIVE_DISABLED' : 'SANDBOX_READY',
-      blockReasonCode: effectiveMode === 'gemini_live_prepared' ? 'GEMINI_LIVE_PREPARED_NOT_EXECUTABLE' : null,
+      diagnosticCode: 'LIVE_DISABLED',
+      blockReasonCode:
+        effectiveMode === 'gemini_live_prepared'
+          ? 'GEMINI_LIVE_PREPARED_NOT_EXECUTABLE'
+          : 'GEMINI_LIVE_DISABLED_IN_SANDBOX',
       blockReasonMessage:
         effectiveMode === 'gemini_live_prepared'
           ? 'Cấu hình gemini_live_prepared chỉ đánh dấu sẵn sàng kiểm tra offline, không cho phép gọi mạng.'
-          : null,
+          : 'GEMINI_LIVE_ENABLED=false: chế độ gemini_free_synthetic bị chặn gọi mạng thật (chỉ dùng mock/synthetic cục bộ).',
       configuredModelId: rawModel,
       hasServerApiKey,
-      preparedWithoutNetwork: effectiveMode === 'gemini_live_prepared',
+      preparedWithoutNetwork: true,
     }
   }
 
@@ -208,16 +209,9 @@ export function resolveAiProvider(env: GatewayEnv): {
     }
   }
 
-  const apiKey = String(env.GEMINI_API_KEY).trim()
-  const modelId = inspection.configuredModelId
-
-  return {
-    primary: new GeminiFreeSyntheticProvider({
-      apiKey,
-      modelId,
-    }),
-    fallbackMock,
-    configuredModelId: modelId,
-    providerMode: 'gemini_free_synthetic',
-  }
+  throw new CostGovernorError(
+    403,
+    inspection.blockReasonCode ?? 'GEMINI_LIVE_DISABLED_IN_SANDBOX',
+    inspection.blockReasonMessage ?? 'Gemini Live và kết nối mạng ngoài đang bị khóa cứng (fail closed).'
+  )
 }

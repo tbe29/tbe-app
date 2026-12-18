@@ -61,7 +61,8 @@ export interface BuildProjectionParams {
 export async function buildLocalProjectionEnvelope(
   params: BuildProjectionParams
 ): Promise<PushSyncEnvelope> {
-  if (!AI_CLOUD_WORKSPACE_ENABLED && !params.allowWhenFeatureFlagOff) {
+  const allowTestBypassFlag = import.meta.env.MODE === 'test' && params.allowWhenFeatureFlagOff === true
+  if (!AI_CLOUD_WORKSPACE_ENABLED && !allowTestBypassFlag) {
     throw new ProjectionPolicyError('Cloud Workspace feature flag đang tắt.')
   }
   if (params.syntheticOnlyFixture !== true) {

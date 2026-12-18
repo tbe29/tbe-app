@@ -1,3 +1,4 @@
+import { resolveEffectiveOwnerPrincipalForUser } from '../auth/ownerPrincipal.ts'
 import { getDateAndMonthInTimezone } from '../cost/costGovernor.ts'
 import {
   decryptCloudJson,
@@ -833,61 +834,286 @@ export async function ackWorkspacePullOutcomes(params: {
 }
 
 /**
- * Xóa toàn bộ Cloud Workspace theo user_id NHƯNG giữ lại duy nhất bộ đếm tổng hợp
- * chi phí tháng hiện tại (`budget_month_counters`) để Cost Governor không bị mất trạng thái.
+ * Xóa toàn bộ Cloud Workspace theo user_id NHƯNG giữ lại bộ đếm tổng hợp
+ * chi phí & số lượt theo tháng (`budget_month_counters`) và theo ngày (`budget_day_counters`)
+ * để Cost Governor không bị mất trạng thái qua thao tác xóa/tạo lại workspace.
  */
 export async function deleteCloudWorkspacePreservingMonthlyBudget(params: {
   db: D1Database
+  env?: GatewayEnv
   userId: string
+  ownerPrincipalId?: string
   timezone?: string
   nowMs: number
 }): Promise<{ deletedWorkspace: true; retainedMonthKey: string; retainedCostVnd: number }> {
   const { monthKey } = getDateAndMonthInTimezone(params.nowMs, params.timezone)
   const nowIso = new Date(params.nowMs).toISOString()
+  const fallbackOwnerPrincipal = await resolveEffectiveOwnerPrincipalForUser({
+    db: params.db,
+    env: params.env,
+    userId: params.userId,
+    explicitOwnerPrincipalId: params.ownerPrincipalId,
+  })
 
-  // Calculate current month expiry (1st of next month + 7 days buffer)
-  const [y, m] = monthKey.split('-').map(Number)
-  const nextMonthStart = new Date(Date.UTC(y, m, 8, 0, 0, 0)).toISOString()
+  const batchStmts: D1PreparedStatement[] = [
+    // 1. Aggregate & retain OWNER-SCOPED monthly usage + active unexpired reservations atomically before DELETE
+    params.db
+      .prepare(
+        `INSERT INTO owner_budget_month_counters (
+           owner_principal_id, usage_month, retained_cost_vnd, retained_calls, expires_at, updated_at
+         )
+         SELECT
+           agg.owner_principal_id,
+           agg.usage_month,
+           agg.total_vnd,
+           agg.logical_calls,
+           strftime('%Y-%m-08T00:00:00.000Z', date(agg.usage_month || '-01', '+1 month')),
+           ?
+         FROM (
+           SELECT
+             owner_principal_id,
+             usage_month,
+             COALESCE(SUM(cost_vnd), 0) AS total_vnd,
+             COUNT(DISTINCT logical_job_ref) AS logical_calls
+           FROM (
+             SELECT
+               COALESCE(NULLIF(ul.owner_principal_id, ''), ?) AS owner_principal_id,
+               ul.usage_month,
+               ul.estimated_cost_vnd AS cost_vnd,
+               COALESCE(ul.job_id, ul.usage_id) AS logical_job_ref
+             FROM usage_ledger ul
+             WHERE ul.user_id = ?
+             UNION ALL
+             SELECT
+               COALESCE(NULLIF(br.owner_principal_id, ''), ?) AS owner_principal_id,
+               br.usage_month,
+               br.reserved_vnd AS cost_vnd,
+               br.job_id AS logical_job_ref
+             FROM budget_reservations br
+             WHERE br.user_id = ?
+               AND br.status = 'reserved'
+               AND br.expires_at > ?
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM usage_ledger ul2
+                 WHERE ul2.user_id = br.user_id
+                   AND ul2.job_id = br.job_id
+                   AND ul2.attempt_no = br.attempt_no
+               )
+           )
+           GROUP BY owner_principal_id, usage_month
+         ) AS agg
+         WHERE 1 = 1
+         ON CONFLICT(owner_principal_id, usage_month) DO UPDATE SET
+           retained_cost_vnd = CASE
+             WHEN owner_budget_month_counters.expires_at <= excluded.updated_at THEN excluded.retained_cost_vnd
+             ELSE owner_budget_month_counters.retained_cost_vnd + excluded.retained_cost_vnd
+           END,
+           retained_calls = CASE
+             WHEN owner_budget_month_counters.expires_at <= excluded.updated_at THEN excluded.retained_calls
+             ELSE owner_budget_month_counters.retained_calls + excluded.retained_calls
+           END,
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`
+      )
+      .bind(nowIso, fallbackOwnerPrincipal, params.userId, fallbackOwnerPrincipal, params.userId, nowIso),
 
-  const ledgerMonth = await params.db
-    .prepare(
-      `SELECT COALESCE(SUM(estimated_cost_vnd), 0) AS total_vnd, COUNT(*) AS calls
-       FROM usage_ledger
-       WHERE user_id = ? AND usage_month = ?`
-    )
-    .bind(params.userId, monthKey)
-    .first<{ total_vnd: number; calls: number }>()
+    // 2. Aggregate & retain OWNER-SCOPED daily usage + active unexpired reservations atomically before DELETE
+    params.db
+      .prepare(
+        `INSERT INTO owner_budget_day_counters (
+           owner_principal_id, usage_date, retained_cost_vnd, retained_calls, expires_at, updated_at
+         )
+         SELECT
+           agg.owner_principal_id,
+           agg.usage_date,
+           agg.total_vnd,
+           agg.logical_calls,
+           strftime('%Y-%m-%dT00:00:00.000Z', date(agg.usage_date, '+7 days')),
+           ?
+         FROM (
+           SELECT
+             owner_principal_id,
+             usage_date,
+             COALESCE(SUM(cost_vnd), 0) AS total_vnd,
+             COUNT(DISTINCT logical_job_ref) AS logical_calls
+           FROM (
+             SELECT
+               COALESCE(NULLIF(ul.owner_principal_id, ''), ?) AS owner_principal_id,
+               ul.usage_date,
+               ul.estimated_cost_vnd AS cost_vnd,
+               COALESCE(ul.job_id, ul.usage_id) AS logical_job_ref
+             FROM usage_ledger ul
+             WHERE ul.user_id = ?
+             UNION ALL
+             SELECT
+               COALESCE(NULLIF(br.owner_principal_id, ''), ?) AS owner_principal_id,
+               br.usage_date,
+               br.reserved_vnd AS cost_vnd,
+               br.job_id AS logical_job_ref
+             FROM budget_reservations br
+             WHERE br.user_id = ?
+               AND br.status = 'reserved'
+               AND br.expires_at > ?
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM usage_ledger ul2
+                 WHERE ul2.user_id = br.user_id
+                   AND ul2.job_id = br.job_id
+                   AND ul2.attempt_no = br.attempt_no
+               )
+           )
+           GROUP BY owner_principal_id, usage_date
+         ) AS agg
+         WHERE 1 = 1
+         ON CONFLICT(owner_principal_id, usage_date) DO UPDATE SET
+           retained_cost_vnd = CASE
+             WHEN owner_budget_day_counters.expires_at <= excluded.updated_at THEN excluded.retained_cost_vnd
+             ELSE owner_budget_day_counters.retained_cost_vnd + excluded.retained_cost_vnd
+           END,
+           retained_calls = CASE
+             WHEN owner_budget_day_counters.expires_at <= excluded.updated_at THEN excluded.retained_calls
+             ELSE owner_budget_day_counters.retained_calls + excluded.retained_calls
+           END,
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`
+      )
+      .bind(nowIso, fallbackOwnerPrincipal, params.userId, fallbackOwnerPrincipal, params.userId, nowIso),
 
-  const retainedVnd = Number(ledgerMonth?.total_vnd ?? 0)
-  const retainedCalls = Number(ledgerMonth?.calls ?? 0)
+    // 3. Retain per-user monthly counters inside the SAME D1 batch for backward compatibility
+    params.db
+      .prepare(
+        `INSERT INTO budget_month_counters (
+           user_id, usage_month, retained_cost_vnd, retained_calls, expires_at, updated_at
+         )
+         SELECT
+           agg.user_id,
+           agg.usage_month,
+           agg.total_vnd,
+           agg.logical_calls,
+           strftime('%Y-%m-08T00:00:00.000Z', date(agg.usage_month || '-01', '+1 month')),
+           ?
+         FROM (
+           SELECT
+             user_id,
+             usage_month,
+             COALESCE(SUM(cost_vnd), 0) AS total_vnd,
+             COUNT(DISTINCT logical_job_ref) AS logical_calls
+           FROM (
+             SELECT
+               ul.user_id,
+               ul.usage_month,
+               ul.estimated_cost_vnd AS cost_vnd,
+               COALESCE(ul.job_id, ul.usage_id) AS logical_job_ref
+             FROM usage_ledger ul
+             WHERE ul.user_id = ?
+             UNION ALL
+             SELECT
+               br.user_id,
+               br.usage_month,
+               br.reserved_vnd AS cost_vnd,
+               br.job_id AS logical_job_ref
+             FROM budget_reservations br
+             WHERE br.user_id = ?
+               AND br.status = 'reserved'
+               AND br.expires_at > ?
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM usage_ledger ul2
+                 WHERE ul2.user_id = br.user_id
+                   AND ul2.job_id = br.job_id
+                   AND ul2.attempt_no = br.attempt_no
+               )
+           )
+           GROUP BY user_id, usage_month
+         ) AS agg
+         WHERE 1 = 1
+         ON CONFLICT(user_id, usage_month) DO UPDATE SET
+           retained_cost_vnd = CASE
+             WHEN budget_month_counters.expires_at <= excluded.updated_at THEN excluded.retained_cost_vnd
+             ELSE budget_month_counters.retained_cost_vnd + excluded.retained_cost_vnd
+           END,
+           retained_calls = CASE
+             WHEN budget_month_counters.expires_at <= excluded.updated_at THEN excluded.retained_calls
+             ELSE budget_month_counters.retained_calls + excluded.retained_calls
+           END,
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`
+      )
+      .bind(nowIso, params.userId, params.userId, nowIso),
 
-  await params.db
-    .prepare(
-      `INSERT INTO budget_month_counters (
-         user_id, usage_month, retained_cost_vnd, retained_calls, expires_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(user_id, usage_month) DO UPDATE SET
-         retained_cost_vnd = budget_month_counters.retained_cost_vnd + excluded.retained_cost_vnd,
-         retained_calls = budget_month_counters.retained_calls + excluded.retained_calls,
-         expires_at = excluded.expires_at,
-         updated_at = excluded.updated_at`
-    )
-    .bind(params.userId, monthKey, retainedVnd, retainedCalls, nextMonthStart, nowIso)
-    .run()
+    // Aggregate & retain daily usage + active unexpired reservations atomically inside the SAME D1 batch before DELETE
+    params.db
+      .prepare(
+        `INSERT INTO budget_day_counters (
+           user_id, usage_date, retained_cost_vnd, retained_calls, expires_at, updated_at
+         )
+         SELECT
+           agg.user_id,
+           agg.usage_date,
+           agg.total_vnd,
+           agg.logical_calls,
+           strftime('%Y-%m-%dT00:00:00.000Z', date(agg.usage_date, '+7 days')),
+           ?
+         FROM (
+           SELECT
+             user_id,
+             usage_date,
+             COALESCE(SUM(cost_vnd), 0) AS total_vnd,
+             COUNT(DISTINCT logical_job_ref) AS logical_calls
+           FROM (
+             SELECT
+               ul.user_id,
+               ul.usage_date,
+               ul.estimated_cost_vnd AS cost_vnd,
+               COALESCE(ul.job_id, ul.usage_id) AS logical_job_ref
+             FROM usage_ledger ul
+             WHERE ul.user_id = ?
+             UNION ALL
+             SELECT
+               br.user_id,
+               br.usage_date,
+               br.reserved_vnd AS cost_vnd,
+               br.job_id AS logical_job_ref
+             FROM budget_reservations br
+             WHERE br.user_id = ?
+               AND br.status = 'reserved'
+               AND br.expires_at > ?
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM usage_ledger ul2
+                 WHERE ul2.user_id = br.user_id
+                   AND ul2.job_id = br.job_id
+                   AND ul2.attempt_no = br.attempt_no
+               )
+           )
+           GROUP BY user_id, usage_date
+         ) AS agg
+         WHERE 1 = 1
+         ON CONFLICT(user_id, usage_date) DO UPDATE SET
+           retained_cost_vnd = CASE
+             WHEN budget_day_counters.expires_at <= excluded.updated_at THEN excluded.retained_cost_vnd
+             ELSE budget_day_counters.retained_cost_vnd + excluded.retained_cost_vnd
+           END,
+           retained_calls = CASE
+             WHEN budget_day_counters.expires_at <= excluded.updated_at THEN excluded.retained_calls
+             ELSE budget_day_counters.retained_calls + excluded.retained_calls
+           END,
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`
+      )
+      .bind(nowIso, params.userId, params.userId, nowIso),
+  ]
 
-  const totalRetainedRow = await params.db
-    .prepare(`SELECT retained_cost_vnd FROM budget_month_counters WHERE user_id = ? AND usage_month = ?`)
-    .bind(params.userId, monthKey)
-    .first<{ retained_cost_vnd: number }>()
-
-  // Child-to-parent deletion of ALL workspace, auth, memory, and personal data
-  await params.db
-    .prepare(
-      `DELETE FROM auth_nonces
-       WHERE device_id IN (SELECT device_id FROM devices WHERE user_id = ?)`
-    )
-    .bind(params.userId)
-    .run()
+  // Child-to-parent deletion of ALL workspace, auth, memory, and personal data inside the same batch
+  batchStmts.push(
+    params.db
+      .prepare(
+        `DELETE FROM auth_nonces
+         WHERE device_id IN (SELECT device_id FROM devices WHERE user_id = ?)`
+      )
+      .bind(params.userId)
+  )
 
   const tablesByUser = [
     'sync_tombstones',
@@ -913,13 +1139,27 @@ export async function deleteCloudWorkspacePreservingMonthlyBudget(params: {
     'users',
   ]
   for (const table of tablesByUser) {
-    await params.db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(params.userId).run()
+    batchStmts.push(params.db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(params.userId))
   }
+
+  await params.db.batch(batchStmts)
+
+  const totalRetainedRow = await params.db
+    .prepare(
+      `SELECT
+         COALESCE(
+           (SELECT retained_cost_vnd FROM owner_budget_month_counters WHERE owner_principal_id = ? AND usage_month = ? AND expires_at > ?),
+           (SELECT retained_cost_vnd FROM budget_month_counters WHERE user_id = ? AND usage_month = ? AND expires_at > ?),
+           0
+         ) AS retained_cost_vnd`
+    )
+    .bind(fallbackOwnerPrincipal, monthKey, nowIso, params.userId, monthKey, nowIso)
+    .first<{ retained_cost_vnd: number }>()
 
   return {
     deletedWorkspace: true,
     retainedMonthKey: monthKey,
-    retainedCostVnd: Number(totalRetainedRow?.retained_cost_vnd ?? retainedVnd),
+    retainedCostVnd: Number(totalRetainedRow?.retained_cost_vnd ?? 0),
   }
 }
 

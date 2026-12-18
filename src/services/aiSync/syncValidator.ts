@@ -25,7 +25,9 @@ export async function applyCloudQuestProposalsToVault(params: {
   outcomes: PullApplyOutcome[]
   nextLastAppliedSeq: number
 }> {
-  if (!AI_CLOUD_WORKSPACE_ENABLED && !params.allowWhenFeatureFlagOff) {
+  const allowTestBypassFlag = import.meta.env.MODE === 'test' && params.allowWhenFeatureFlagOff === true
+  const allowTestAutoCreateL2 = import.meta.env.MODE === 'test' && params.allowAutoCreateL2Quests === true
+  if (!AI_CLOUD_WORKSPACE_ENABLED && !allowTestBypassFlag) {
     throw new Error('Cloud Workspace feature flag đang tắt.')
   }
   assertValidUnlockedVaultKey(params.vaultKey)
@@ -72,7 +74,7 @@ export async function applyCloudQuestProposalsToVault(params: {
     }
 
     // L3 actions or explicit unapproved proposals never auto-mutate Local Vault
-    if (item.guardLevel === 'L3' || (!params.allowAutoCreateL2Quests && item.actionKind === 'create_quest')) {
+    if (item.guardLevel === 'L3' || (!allowTestAutoCreateL2 && item.actionKind === 'create_quest')) {
       outcomes.push({
         questId: item.questId,
         outcome: 'deferred_confirmation',
