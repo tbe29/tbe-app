@@ -26,7 +26,7 @@ import {
 } from './homeUndoService'
 import { HomeUndoRejectedError, MutationConflictError } from './mutationGuard'
 import { TftAugmentMatchSection } from './quest/TftAugmentMatchSection'
-import { playSoundEffect } from '../services/soundEngine'
+import { playSoundEffect, primeSoundChannel } from '../services/soundEngine'
 import { loadPersonalProfile } from './settings/profileService'
 import type { SettingsModuleId } from './settings/settingsConstants'
 import { listTasksWithEnvelopeMeta, updateTask } from './taskService'
@@ -397,6 +397,7 @@ export function DashboardSection({
       vaultKey: capturedKey,
       generation: capturedGeneration,
     })
+    primeSoundChannel()
     setHabitActionErrorState(null)
     setHabitSyncWarningState(null)
 
@@ -502,6 +503,7 @@ export function DashboardSection({
 
   const toggleTaskCompleted = async (task: TaskItem) => {
     if (!vaultKey || !vaultMeta || isUpdatingTask || isUndoing) return
+    primeSoundChannel()
     const capturedEpoch = sessionEpochRef.current
     const capturedKey = vaultKey
     const capturedGeneration = vaultMeta.activeGeneration

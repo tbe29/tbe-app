@@ -1,24 +1,21 @@
 /**
- * MyLife / tbe – Personal OS | Offline Web Audio Hextech & LMHT Sound Engine
+ * tbe / MyLife – Personal OS | iOS-Proof Offline TFT & LMHT Sound Engine
  *
- * Tổng hợp âm thanh 100% bằng Web Audio API (chạy offline trên PWA, 0₫,
- * không chứa file âm thanh bản quyền, tự mở khóa AudioContext trên iOS Safari):
- * - augmentOpen: Mở khay chọn Lõi TFT (hòa âm Hextech ngân mở)
- * - reroll: Đổi lại Lõi (tiếng cơ khí bánh răng + xoạch xúc xắc)
- * - augmentLock: Khóa chọn Lõi (va chạm trầm lực + hợp âm pha lê theo bậc Bạc/Vàng/Kim Cương)
- * - levelUp: Lên cấp Linh Thú (fanfare arpeggio + chuông vàng lấp lánh)
- * - ping: Ping LMHT (tiếng sonar pha lê đặc trưng 2 nhịp)
- * - pingMissing: Ping "?" LMHT (tiếng sonar vút lên 2 nốt hỏi)
- * - cardSwipe: Lướt thẻ bài gọn tay
- * - topicSelect: Chạm chọn chủ đề Hextech
- * - questComplete: Hoàn thành Lõi (+XP chime kết hợp sonar sắc nét)
- * - Ambient BGM: Không gian Arcane Hextech êm dịu, tự dừng khi khóa Vault hoặc chuyển nền.
+ * Thiết kế chuyên biệt cho iPhone Safari (kể cả khi đang bật nút gạt Im lặng) & Desktop:
+ * - Tổng hợp sóng âm thanh 16-bit PCM WAV thuần TypeScript ngay trong RAM (0₫, 100% offline,
+ *   không chứa file bản quyền bên thứ ba), chuẩn hóa âm lượng rõ nét cho loa điện thoại.
+ * - Phát qua HTML5 `<audio>` + `navigator.audioSession.type = 'playback'` (iOS 17+) để đi
+ *   vào kênh Media Playback thay vì bị iOS tắt tiếng theo công tắc chuông (Silent Switch).
+ * - Có cơ chế `primeSoundChannel()` mở khóa kênh âm thanh đồng bộ ngay trong cú chạm đầu tiên
+ *   để các hiệu ứng sau khi ghi IndexedDB (`levelUp`, `questComplete`, `ping`) vẫn vang rõ.
+ * - Nhạc nền Hextech 10 giây nối vòng mượt (crossfade), tự dừng ngay khi khóa Vault / ẩn tab.
  */
 
 import type { QuestAugmentTier } from '../features/quest/questAugmentService'
 
 export const SOUND_PREFERENCE_KEY = 'mylife.sound.v1'
 const VERSION = 1
+const SAMPLE_RATE = 22050
 
 export type SoundEffectName =
   | 'augmentOpen'
@@ -44,7 +41,12 @@ export const DEFAULT_SOUND_PREFERENCES: SoundPreferences = {
   sfxEnabled: true,
   ambientEnabled: false,
   sfxVolume: 85,
-  ambientVolume: 50,
+  ambientVolume: 55,
+}
+
+export interface PlaySoundResult {
+  readonly ok: boolean
+  readonly reason?: string
 }
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
@@ -124,25 +126,584 @@ export function saveSoundPreferences(prefs: SoundPreferences): boolean {
   }
 }
 
-// ── Web Audio Engine Singleton ───────────────────────────────────────────────
+// ── Pure TypeScript 16-bit PCM WAV Synthesizer ───────────────────────────────
 
-type AudioContextCtor = typeof AudioContext
+function encodeMonoWav(samples: Float32Array, sampleRate: number): Uint8Array {
+  const numSamples = samples.length
+  const dataBytes = numSamples * 2
+  const buffer = new ArrayBuffer(44 + dataBytes)
+  const view = new DataView(buffer)
 
-interface WindowWithWebkitAudio extends Window {
-  AudioContext?: AudioContextCtor
-  webkitAudioContext?: AudioContextCtor
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i += 1) {
+      view.setUint8(offset + i, str.charCodeAt(i))
+    }
+  }
+
+  writeAscii(0, 'RIFF')
+  view.setUint32(4, 36 + dataBytes, true)
+  writeAscii(8, 'WAVE')
+  writeAscii(12, 'fmt ')
+  view.setUint32(16, 16, true) // PCM chunk size
+  view.setUint16(20, 1, true) // Linear PCM
+  view.setUint16(22, 1, true) // Mono
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 2, true) // Byte rate
+  view.setUint16(32, 2, true) // Block align
+  view.setUint16(34, 16, true) // Bits per sample
+  writeAscii(36, 'data')
+  view.setUint32(40, dataBytes, true)
+
+  let offset = 44
+  for (let i = 0; i < numSamples; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]))
+    view.setInt16(offset, Math.round(clamped * 32767), true)
+    offset += 2
+  }
+
+  return new Uint8Array(buffer)
 }
 
-interface AmbientRig {
-  masterGain: GainNode
-  oscillators: OscillatorNode[]
-  lfo: OscillatorNode
-  sparkleTimerId: number | null
+function normalizePeak(samples: Float32Array, targetPeak = 0.88): void {
+  let maxAbs = 0
+  for (let i = 0; i < samples.length; i += 1) {
+    const a = Math.abs(samples[i])
+    if (a > maxAbs) maxAbs = a
+  }
+  if (maxAbs < 0.0001) return
+  const scale = targetPeak / maxAbs
+  for (let i = 0; i < samples.length; i += 1) {
+    // Gentle soft-clip warmth + peak normalization
+    samples[i] = Math.tanh(samples[i] * scale * 1.08) * targetPeak
+  }
 }
 
-let audioCtx: AudioContext | null = null
-let noiseBuffer: AudioBuffer | null = null
-let ambientRig: AmbientRig | null = null
+function addEchoTail(samples: Float32Array, delaySec: number, decay: number): void {
+  const delaySamples = Math.max(1, Math.round(delaySec * SAMPLE_RATE))
+  for (let i = delaySamples; i < samples.length; i += 1) {
+    samples[i] += samples[i - delaySamples] * decay
+  }
+}
+
+function waveSample(
+  phase: number,
+  shape: 'sine' | 'triangle' | 'saw' | 'bell'
+): number {
+  if (shape === 'sine') return Math.sin(phase)
+  if (shape === 'triangle') {
+    const t = (phase / (2 * Math.PI)) % 1
+    const wrapped = t < 0 ? t + 1 : t
+    return 4 * Math.abs(wrapped - 0.5) - 1
+  }
+  if (shape === 'saw') {
+    const t = (phase / (2 * Math.PI)) % 1
+    const wrapped = t < 0 ? t + 1 : t
+    return 2 * wrapped - 1
+  }
+  // Crystalline Hextech bell harmonic mix (fundamental + 2x + 2.98x bright partial)
+  return (
+    Math.sin(phase) * 0.65 +
+    Math.sin(phase * 2.0) * 0.24 +
+    Math.sin(phase * 2.985) * 0.11
+  )
+}
+
+function addTone(
+  buf: Float32Array,
+  opts: {
+    startSec: number
+    durationSec: number
+    freqStart: number
+    freqEnd?: number
+    amp: number
+    shape: 'sine' | 'triangle' | 'saw' | 'bell'
+    attackSec?: number
+    decayPower?: number
+  }
+): void {
+  const startIdx = Math.max(0, Math.floor(opts.startSec * SAMPLE_RATE))
+  const len = Math.max(1, Math.floor(opts.durationSec * SAMPLE_RATE))
+  const endIdx = Math.min(buf.length, startIdx + len)
+  const attackSec = opts.attackSec ?? 0.006
+  const decayPower = opts.decayPower ?? 2.2
+  const f0 = opts.freqStart
+  const f1 = opts.freqEnd ?? f0
+  let phase = 0
+
+  for (let i = startIdx; i < endIdx; i += 1) {
+    const t = (i - startIdx) / SAMPLE_RATE
+    const progress = t / opts.durationSec
+    const freq = f0 * Math.pow(Math.max(20, f1) / Math.max(20, f0), progress)
+    phase += (2 * Math.PI * freq) / SAMPLE_RATE
+
+    const attackEnv = t < attackSec ? t / Math.max(0.0005, attackSec) : 1
+    const decayEnv = Math.pow(Math.max(0, 1 - progress), decayPower)
+    buf[i] += waveSample(phase, opts.shape) * opts.amp * attackEnv * decayEnv
+  }
+}
+
+/** Deterministic PRNG for crisp reproducible metallic noise transients. */
+function makePrng(seed: number): () => number {
+  let s = seed >>> 0
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return (s / 0xffffffff) * 2 - 1
+  }
+}
+
+function addFilteredNoiseBurst(
+  buf: Float32Array,
+  opts: {
+    startSec: number
+    durationSec: number
+    amp: number
+    cutoffStart: number
+    cutoffEnd: number
+    seed: number
+  }
+): void {
+  const rand = makePrng(opts.seed)
+  const startIdx = Math.max(0, Math.floor(opts.startSec * SAMPLE_RATE))
+  const len = Math.max(1, Math.floor(opts.durationSec * SAMPLE_RATE))
+  const endIdx = Math.min(buf.length, startIdx + len)
+  let lp = 0
+  let hpPrev = 0
+
+  for (let i = startIdx; i < endIdx; i += 1) {
+    const progress = (i - startIdx) / len
+    const cutoff =
+      opts.cutoffStart + (opts.cutoffEnd - opts.cutoffStart) * progress
+    const alpha = Math.min(0.95, Math.max(0.04, (2 * Math.PI * cutoff) / SAMPLE_RATE))
+    const white = rand()
+    lp += alpha * (white - lp)
+    const band = lp - hpPrev * 0.65
+    hpPrev = lp
+
+    const env = Math.sin(Math.min(1, progress) * Math.PI) * Math.pow(1 - progress, 1.3)
+    buf[i] += band * opts.amp * env
+  }
+}
+
+export function synthesizeEffectWavBytes(
+  name: SoundEffectName,
+  tier: QuestAugmentTier = 'gold'
+): Uint8Array {
+  let durationSec = 0.65
+  if (name === 'augmentOpen') durationSec = 0.8
+  else if (name === 'reroll') durationSec = 0.48
+  else if (name === 'augmentLock') durationSec = 0.95
+  else if (name === 'levelUp') durationSec = 1.3
+  else if (name === 'ping') durationSec = 0.68
+  else if (name === 'pingMissing') durationSec = 0.62
+  else if (name === 'cardSwipe') durationSec = 0.16
+  else if (name === 'topicSelect') durationSec = 0.22
+  else if (name === 'questComplete') durationSec = 0.8
+
+  const buf = new Float32Array(Math.floor(durationSec * SAMPLE_RATE))
+
+  switch (name) {
+    case 'augmentOpen': {
+      // Hextech Augment offer swell: warm rising fifth + crystalline arpeggio
+      addTone(buf, {
+        startSec: 0,
+        durationSec: 0.4,
+        freqStart: 293.66, // D4 (audible on iPhone speakers!)
+        freqEnd: 440.0, // A4
+        amp: 0.28,
+        shape: 'triangle',
+        attackSec: 0.05,
+        decayPower: 1.8,
+      })
+      const notes = [587.33, 739.99, 880.0, 1174.66] // D5 F#5 A5 D6
+      notes.forEach((f, idx) => {
+        addTone(buf, {
+          startSec: 0.025 + idx * 0.055,
+          durationSec: 0.45,
+          freqStart: f,
+          amp: 0.36 - idx * 0.03,
+          shape: 'bell',
+          attackSec: 0.005,
+          decayPower: 2.3,
+        })
+      })
+      addFilteredNoiseBurst(buf, {
+        startSec: 0.01,
+        durationSec: 0.26,
+        amp: 0.18,
+        cutoffStart: 1800,
+        cutoffEnd: 4800,
+        seed: 101,
+      })
+      addEchoTail(buf, 0.11, 0.28)
+      break
+    }
+
+    case 'reroll': {
+      // TFT Reroll: crisp brass latch clack -> 3-tick mechanical gear ratchet -> crystal pop
+      addFilteredNoiseBurst(buf, {
+        startSec: 0,
+        durationSec: 0.045,
+        amp: 0.55,
+        cutoffStart: 3200,
+        cutoffEnd: 1500,
+        seed: 202,
+      })
+      addTone(buf, {
+        startSec: 0,
+        durationSec: 0.055,
+        freqStart: 980,
+        freqEnd: 340,
+        amp: 0.52,
+        shape: 'triangle',
+        attackSec: 0.002,
+        decayPower: 2.0,
+      })
+      ;[1280, 1620, 2040].forEach((f, idx) => {
+        addTone(buf, {
+          startSec: 0.035 + idx * 0.032,
+          durationSec: 0.032,
+          freqStart: f,
+          freqEnd: f * 0.62,
+          amp: 0.34,
+          shape: 'saw',
+          attackSec: 0.001,
+          decayPower: 2.4,
+        })
+      })
+      addFilteredNoiseBurst(buf, {
+        startSec: 0.035,
+        durationSec: 0.13,
+        amp: 0.32,
+        cutoffStart: 1100,
+        cutoffEnd: 3800,
+        seed: 209,
+      })
+      addTone(buf, {
+        startSec: 0.14,
+        durationSec: 0.28,
+        freqStart: 880,
+        amp: 0.38,
+        shape: 'bell',
+        attackSec: 0.004,
+      })
+      addTone(buf, {
+        startSec: 0.175,
+        durationSec: 0.28,
+        freqStart: 1318.51,
+        amp: 0.42,
+        shape: 'bell',
+        attackSec: 0.004,
+      })
+      addEchoTail(buf, 0.08, 0.22)
+      break
+    }
+
+    case 'augmentLock': {
+      // TFT Augment Lock: punchy phone-audible thump + crystal snap + tier chord
+      addTone(buf, {
+        startSec: 0,
+        durationSec: 0.2,
+        freqStart: 220,
+        freqEnd: 78,
+        amp: 0.62,
+        shape: 'triangle',
+        attackSec: 0.003,
+        decayPower: 2.2,
+      })
+      addFilteredNoiseBurst(buf, {
+        startSec: 0,
+        durationSec: 0.08,
+        amp: 0.42,
+        cutoffStart: 3600,
+        cutoffEnd: 1100,
+        seed: 303,
+      })
+      const chordByTier: Record<QuestAugmentTier, number[]> = {
+        silver: [523.25, 659.25, 783.99, 1046.5],
+        gold: [587.33, 739.99, 880.0, 1174.66],
+        prismatic: [587.33, 739.99, 880.0, 1108.73, 1479.98, 2217.46],
+      }
+      chordByTier[tier].forEach((f, idx) => {
+        addTone(buf, {
+          startSec: 0.015 + idx * 0.026,
+          durationSec: 0.68,
+          freqStart: f,
+          amp: 0.34 - idx * 0.025,
+          shape: 'bell',
+          attackSec: 0.004,
+          decayPower: 2.1,
+        })
+      })
+      addEchoTail(buf, 0.12, 0.32)
+      break
+    }
+
+    case 'levelUp': {
+      // TFT Tactician Level-Up radiant ascending fanfare + golden chimes
+      addTone(buf, {
+        startSec: 0,
+        durationSec: 0.55,
+        freqStart: 261.63, // C4 warm base
+        amp: 0.32,
+        shape: 'triangle',
+        attackSec: 0.02,
+      })
+      addTone(buf, {
+        startSec: 0.2,
+        durationSec: 0.65,
+        freqStart: 392.0, // G4
+        amp: 0.3,
+        shape: 'triangle',
+        attackSec: 0.02,
+      })
+      const fanfare = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98]
+      fanfare.forEach((f, idx) => {
+        const isClimax = idx >= fanfare.length - 2
+        addTone(buf, {
+          startSec: idx * 0.072,
+          durationSec: isClimax ? 0.72 : 0.36,
+          freqStart: f,
+          amp: isClimax ? 0.42 : 0.3,
+          shape: 'bell',
+          attackSec: 0.004,
+          decayPower: isClimax ? 2.0 : 2.5,
+        })
+      })
+      ;[2093.0, 2637.02, 3135.96].forEach((f, idx) => {
+        addTone(buf, {
+          startSec: 0.44 + idx * 0.08,
+          durationSec: 0.5,
+          freqStart: f,
+          amp: 0.2,
+          shape: 'sine',
+          attackSec: 0.003,
+          decayPower: 2.6,
+        })
+      })
+      addEchoTail(buf, 0.13, 0.34)
+      break
+    }
+
+    case 'ping': {
+      // Iconic LMHT Crystal Sonar Ping (crisp resonant 2-pulse bell sonar)
+      addTone(buf, {
+        startSec: 0,
+        durationSec: 0.34,
+        freqStart: 1318.51, // E6
+        amp: 0.55,
+        shape: 'bell',
+        attackSec: 0.002,
+        decayPower: 2.5,
+      })
+      addTone(buf, {
+        startSec: 0,
+        durationSec: 0.24,
+        freqStart: 1975.53, // B6 metallic sonar overtone
+        amp: 0.3,
+        shape: 'sine',
+        attackSec: 0.002,
+        decayPower: 2.8,
+      })
+      // Resonant second echo pulse (+92ms)
+      addTone(buf, {
+        startSec: 0.092,
+        durationSec: 0.44,
+        freqStart: 1760.0, // A6
+        amp: 0.46,
+        shape: 'bell',
+        attackSec: 0.003,
+        decayPower: 2.2,
+      })
+      addTone(buf, {
+        startSec: 0.092,
+        durationSec: 0.32,
+        freqStart: 2637.02, // E7 crystal halo
+        amp: 0.24,
+        shape: 'sine',
+        attackSec: 0.003,
+        decayPower: 2.6,
+      })
+      addEchoTail(buf, 0.11, 0.3)
+      break
+    }
+
+    case 'pingMissing': {
+      // Iconic LMHT "?" Missing Ping (rising inquisitive dual-tone sonar)
+      addTone(buf, {
+        startSec: 0,
+        durationSec: 0.12,
+        freqStart: 987.77, // B5
+        freqEnd: 1244.51, // D#6
+        amp: 0.52,
+        shape: 'sine',
+        attackSec: 0.003,
+        decayPower: 1.8,
+      })
+      addTone(buf, {
+        startSec: 0.1,
+        durationSec: 0.42,
+        freqStart: 1479.98, // F#6 inquisitive peak
+        freqEnd: 1661.22, // slight upward question bend
+        amp: 0.52,
+        shape: 'bell',
+        attackSec: 0.003,
+        decayPower: 2.2,
+      })
+      addEchoTail(buf, 0.1, 0.28)
+      break
+    }
+
+    case 'cardSwipe': {
+      addFilteredNoiseBurst(buf, {
+        startSec: 0,
+        durationSec: 0.11,
+        amp: 0.48,
+        cutoffStart: 1200,
+        cutoffEnd: 3400,
+        seed: 707,
+      })
+      addTone(buf, {
+        startSec: 0,
+        durationSec: 0.055,
+        freqStart: 560,
+        freqEnd: 280,
+        amp: 0.32,
+        shape: 'sine',
+        attackSec: 0.003,
+      })
+      break
+    }
+
+    case 'topicSelect': {
+      addTone(buf, {
+        startSec: 0,
+        durationSec: 0.09,
+        freqStart: 820,
+        freqEnd: 1240,
+        amp: 0.4,
+        shape: 'triangle',
+        attackSec: 0.003,
+      })
+      addTone(buf, {
+        startSec: 0.02,
+        durationSec: 0.18,
+        freqStart: 1318.51,
+        amp: 0.34,
+        shape: 'bell',
+        attackSec: 0.003,
+      })
+      break
+    }
+
+    case 'questComplete': {
+      addTone(buf, {
+        startSec: 0,
+        durationSec: 0.3,
+        freqStart: 659.25,
+        amp: 0.35,
+        shape: 'bell',
+        attackSec: 0.004,
+      })
+      addTone(buf, {
+        startSec: 0.068,
+        durationSec: 0.34,
+        freqStart: 880.0,
+        amp: 0.38,
+        shape: 'bell',
+        attackSec: 0.004,
+      })
+      addTone(buf, {
+        startSec: 0.135,
+        durationSec: 0.52,
+        freqStart: 1318.51,
+        amp: 0.48,
+        shape: 'bell',
+        attackSec: 0.004,
+      })
+      addTone(buf, {
+        startSec: 0.14,
+        durationSec: 0.36,
+        freqStart: 2637.02,
+        amp: 0.22,
+        shape: 'sine',
+        attackSec: 0.003,
+      })
+      addEchoTail(buf, 0.11, 0.3)
+      break
+    }
+  }
+
+  normalizePeak(buf, name === 'cardSwipe' ? 0.65 : 0.88)
+  return encodeMonoWav(buf, SAMPLE_RATE)
+}
+
+/** Synthesize a seamless 10-second Arcane Hextech Night Sky ambient loop (speaker-friendly). */
+export function synthesizeAmbientLoopWavBytes(): Uint8Array {
+  const durationSec = 10.0
+  const len = Math.floor(durationSec * SAMPLE_RATE)
+  const buf = new Float32Array(len)
+
+  // Seamless integer-cycle frequencies over 10s (every partial completes exact cycles -> zero loop click!)
+  const padVoices: ReadonlyArray<{ freq: number; amp: number; lfoCycles: number }> = [
+    { freq: 293.6, amp: 0.28, lfoCycles: 1 }, // D4
+    { freq: 349.2, amp: 0.18, lfoCycles: 2 }, // F4
+    { freq: 440.0, amp: 0.22, lfoCycles: 1 }, // A4
+    { freq: 523.2, amp: 0.15, lfoCycles: 2 }, // C5
+    { freq: 659.2, amp: 0.1, lfoCycles: 3 },  // E5
+  ]
+
+  for (let i = 0; i < len; i += 1) {
+    const t = i / SAMPLE_RATE
+    let sum = 0
+    for (const v of padVoices) {
+      const lfo = 0.72 + 0.28 * Math.sin((2 * Math.PI * v.lfoCycles * t) / durationSec)
+      sum += Math.sin(2 * Math.PI * v.freq * t) * v.amp * lfo
+    }
+    buf[i] = sum
+  }
+
+  // Gentle Arcane music-box crystal chimes spaced across the 10-second sky
+  const chimes: ReadonlyArray<{ start: number; freq: number }> = [
+    { start: 0.8, freq: 880.0 },
+    { start: 3.2, freq: 1046.5 },
+    { start: 5.8, freq: 1174.66 },
+    { start: 8.1, freq: 659.25 },
+  ]
+  for (const chime of chimes) {
+    addTone(buf, {
+      startSec: chime.start,
+      durationSec: 1.5,
+      freqStart: chime.freq,
+      amp: 0.2,
+      shape: 'bell',
+      attackSec: 0.02,
+      decayPower: 2.4,
+    })
+  }
+
+  addEchoTail(buf, 0.24, 0.25)
+  normalizePeak(buf, 0.72)
+  return encodeMonoWav(buf, SAMPLE_RATE)
+}
+
+/** Tiny 10ms silent WAV used to unlock iOS Safari Playback Audio Session on first tap. */
+function synthesizeSilentUnlockWavBytes(): Uint8Array {
+  return encodeMonoWav(new Float32Array(220), SAMPLE_RATE)
+}
+
+// ── Playback Engine Singleton ────────────────────────────────────────────────
+
+interface NavigatorWithAudioSession extends Navigator {
+  audioSession?: {
+    type?: 'auto' | 'playback' | 'transient' | 'transient-solo' | 'ambient' | 'play-and-record'
+  }
+}
+
+const wavUrlCache = new Map<string, string>()
+let silentUnlockUrl: string | null = null
+let sfxPool: HTMLAudioElement[] = []
+let sfxPoolCursor = 0
+let ambientAudioEl: HTMLAudioElement | null = null
 let cachedPrefs: SoundPreferences | null = null
 let isVaultUnlockedForAmbient = false
 let lifecycleHookInstalled = false
@@ -180,60 +741,122 @@ export function updateSoundPreferences(next: Partial<SoundPreferences>): SoundPr
   return { ...merged }
 }
 
-function getAudioContextConstructor(): AudioContextCtor | null {
-  if (typeof window === 'undefined') return null
-  const w = window as WindowWithWebkitAudio
-  return w.AudioContext ?? w.webkitAudioContext ?? null
+/** Switch iOS 17+ Safari AudioSession to 'playback' so audio plays even when Silent Switch is ON. */
+function requestIosPlaybackAudioSession(): void {
+  if (typeof navigator === 'undefined') return
+  try {
+    const nav = navigator as NavigatorWithAudioSession
+    if (nav.audioSession && nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback'
+    }
+  } catch {
+    // Ignore on browsers without navigator.audioSession
+  }
 }
 
-function ensureAudioContext(): AudioContext | null {
-  const Ctor = getAudioContextConstructor()
-  if (!Ctor) return null
-  if (!audioCtx) {
-    try {
-      audioCtx = new Ctor()
-    } catch {
-      return null
+function bytesToAudioUrl(bytes: Uint8Array): string {
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const copy = new Uint8Array(bytes.byteLength)
+    copy.set(bytes)
+    return URL.createObjectURL(new Blob([copy], { type: 'audio/wav' }))
+  }
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return `data:audio/wav;base64,${btoa(binary)}`
+}
+
+function getEffectWavUrl(name: SoundEffectName, tier: QuestAugmentTier = 'gold'): string {
+  const key = name === 'augmentLock' ? `${name}:${tier}` : name
+  const cached = wavUrlCache.get(key)
+  if (cached) return cached
+  const url = bytesToAudioUrl(synthesizeEffectWavBytes(name, tier))
+  wavUrlCache.set(key, url)
+  return url
+}
+
+function getAmbientWavUrl(): string {
+  const cached = wavUrlCache.get('__ambient__')
+  if (cached) return cached
+  const url = bytesToAudioUrl(synthesizeAmbientLoopWavBytes())
+  wavUrlCache.set('__ambient__', url)
+  return url
+}
+
+function getSilentUnlockUrl(): string {
+  if (!silentUnlockUrl) {
+    silentUnlockUrl = bytesToAudioUrl(synthesizeSilentUnlockWavBytes())
+  }
+  return silentUnlockUrl
+}
+
+function canUseHtmlAudio(): boolean {
+  return typeof Audio !== 'undefined'
+}
+
+function ensureSfxPool(): HTMLAudioElement[] {
+  if (!canUseHtmlAudio()) return []
+  if (sfxPool.length === 0) {
+    for (let i = 0; i < 4; i += 1) {
+      const el = new Audio()
+      el.preload = 'auto'
+      sfxPool.push(el)
     }
   }
-  if (audioCtx.state === 'suspended') {
-    void audioCtx.resume().catch(() => {
-      // Browser may require a direct user gesture before resuming
-    })
-  }
-  return audioCtx
+  return sfxPool
 }
 
-function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
-  if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) {
-    return noiseBuffer
-  }
-  const length = Math.floor(ctx.sampleRate * 0.6)
-  const buffer = ctx.createBuffer(1, length, ctx.sampleRate)
-  const data = buffer.getChannelData(0)
-  for (let i = 0; i < length; i += 1) {
-    data[i] = Math.random() * 2 - 1
-  }
-  noiseBuffer = buffer
-  return buffer
+export function getSoundEngineStatus(): 'ready' | 'unavailable' {
+  return canUseHtmlAudio() ? 'ready' : 'unavailable'
 }
 
-/** Mở khóa Web Audio trên iOS Safari ngay khi người dùng chạm lần đầu. */
+/**
+ * Mở khóa kênh Media Playback trên iOS Safari ngay trong cú chạm đồng bộ.
+ * Nên gọi trước các hàm `async` (VD hoàn thành Quest ghi IndexedDB) để âm thanh
+ * phát ngay sau khi `await` hoàn tất không bị iOS Safari chặn!
+ */
 export function unlockSoundEngine(): void {
-  const ctx = ensureAudioContext()
-  if (!ctx) return
-  if (ctx.state === 'suspended') {
-    void ctx.resume().then(() => {
-      syncAmbientState()
-    }).catch(() => {
-      // Ignore until next user gesture
-    })
-  } else {
-    syncAmbientState()
+  requestIosPlaybackAudioSession()
+  const pool = ensureSfxPool()
+  if (pool.length === 0) return
+  const el = pool[0]
+  if (!el.src) {
+    el.src = getSilentUnlockUrl()
+    el.volume = 0.01
+    try {
+      const p = el.play()
+      if (p && typeof p.catch === 'function') {
+        void p.catch(() => {
+          // Wait for direct click gesture
+        })
+      }
+    } catch {
+      // Ignore
+    }
+  }
+  syncAmbientState()
+}
+
+export function primeSoundChannel(): void {
+  requestIosPlaybackAudioSession()
+  const pool = ensureSfxPool()
+  if (pool.length === 0) return
+  const el = pool[sfxPoolCursor % pool.length]
+  el.src = getSilentUnlockUrl()
+  el.volume = 0.01
+  try {
+    const p = el.play()
+    if (p && typeof p.catch === 'function') {
+      void p.catch(() => {
+        // Ignore
+      })
+    }
+  } catch {
+    // Ignore
   }
 }
 
-/** Gắn bộ lắng nghe lifecycle (ẩn tab / chạm lần đầu iOS) một lần duy nhất. */
 export function installSoundLifecycleHooks(): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return () => {}
@@ -242,11 +865,12 @@ export function installSoundLifecycleHooks(): () => void {
   lifecycleHookInstalled = true
 
   const onUserGesture = () => {
-    unlockSoundEngine()
+    requestIosPlaybackAudioSession()
+    syncAmbientState()
   }
   const onVisibilityChange = () => {
     if (document.hidden) {
-      stopAmbientNodes(true)
+      pauseAmbientAudio()
     } else {
       syncAmbientState()
     }
@@ -254,14 +878,12 @@ export function installSoundLifecycleHooks(): () => void {
 
   window.addEventListener('pointerdown', onUserGesture, { passive: true })
   window.addEventListener('touchstart', onUserGesture, { passive: true })
-  window.addEventListener('keydown', onUserGesture, { passive: true })
   document.addEventListener('visibilitychange', onVisibilityChange)
 
   return () => {
     lifecycleHookInstalled = false
     window.removeEventListener('pointerdown', onUserGesture)
     window.removeEventListener('touchstart', onUserGesture)
-    window.removeEventListener('keydown', onUserGesture)
     document.removeEventListener('visibilitychange', onVisibilityChange)
   }
 }
@@ -269,582 +891,86 @@ export function installSoundLifecycleHooks(): () => void {
 export function setSoundVaultUnlocked(unlocked: boolean): void {
   isVaultUnlockedForAmbient = unlocked
   if (!unlocked) {
-    stopAmbientNodes(false)
+    pauseAmbientAudio()
   } else {
     syncAmbientState()
   }
 }
 
-// ── Synth Primitives ─────────────────────────────────────────────────────────
-
-function playTone(
-  ctx: AudioContext,
-  dest: AudioNode,
-  opts: {
-    type: OscillatorType
-    freqStart: number
-    freqEnd?: number
-    startTime: number
-    duration: number
-    peakGain: number
-    attack?: number
-    detuneCents?: number
-    filterFreq?: number
-  }
-): void {
-  const osc = ctx.createOscillator()
-  const gain = ctx.createGain()
-  const attack = Math.min(opts.attack ?? 0.008, opts.duration * 0.4)
-  const endTime = opts.startTime + opts.duration
-
-  osc.type = opts.type
-  osc.frequency.setValueAtTime(opts.freqStart, opts.startTime)
-  if (opts.freqEnd && opts.freqEnd !== opts.freqStart) {
-    osc.frequency.exponentialRampToValueAtTime(
-      Math.max(20, opts.freqEnd),
-      endTime
-    )
-  }
-  if (opts.detuneCents) {
-    osc.detune.setValueAtTime(opts.detuneCents, opts.startTime)
-  }
-
-  gain.gain.setValueAtTime(0.0001, opts.startTime)
-  gain.gain.linearRampToValueAtTime(
-    Math.max(0.0002, opts.peakGain),
-    opts.startTime + attack
-  )
-  gain.gain.exponentialRampToValueAtTime(0.0001, endTime)
-
-  if (opts.filterFreq) {
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.setValueAtTime(opts.filterFreq, opts.startTime)
-    osc.connect(filter)
-    filter.connect(gain)
-  } else {
-    osc.connect(gain)
-  }
-
-  gain.connect(dest)
-  osc.start(opts.startTime)
-  osc.stop(endTime + 0.02)
-}
-
-function playFilteredNoise(
-  ctx: AudioContext,
-  dest: AudioNode,
-  opts: {
-    startTime: number
-    duration: number
-    peakGain: number
-    filterType: BiquadFilterType
-    freqStart: number
-    freqEnd?: number
-    q?: number
-  }
-): void {
-  const src = ctx.createBufferSource()
-  src.buffer = getNoiseBuffer(ctx)
-
-  const filter = ctx.createBiquadFilter()
-  filter.type = opts.filterType
-  filter.Q.setValueAtTime(opts.q ?? 2.2, opts.startTime)
-  filter.frequency.setValueAtTime(opts.freqStart, opts.startTime)
-  if (opts.freqEnd && opts.freqEnd !== opts.freqStart) {
-    filter.frequency.exponentialRampToValueAtTime(
-      Math.max(60, opts.freqEnd),
-      opts.startTime + opts.duration
-    )
-  }
-
-  const gain = ctx.createGain()
-  const endTime = opts.startTime + opts.duration
-  gain.gain.setValueAtTime(0.0001, opts.startTime)
-  gain.gain.linearRampToValueAtTime(
-    Math.max(0.0002, opts.peakGain),
-    opts.startTime + Math.min(0.012, opts.duration * 0.25)
-  )
-  gain.gain.exponentialRampToValueAtTime(0.0001, endTime)
-
-  src.connect(filter)
-  filter.connect(gain)
-  gain.connect(dest)
-  src.start(opts.startTime)
-  src.stop(endTime + 0.02)
-}
-
-/** Synthesize crystal bell strike (fundamental + crisp metallic 2.75x partial). */
-function playCrystalBell(
-  ctx: AudioContext,
-  dest: AudioNode,
-  freq: number,
-  startTime: number,
-  duration: number,
-  peakGain: number
-): void {
-  playTone(ctx, dest, {
-    type: 'sine',
-    freqStart: freq,
-    startTime,
-    duration,
-    peakGain,
-    attack: 0.005,
-  })
-  playTone(ctx, dest, {
-    type: 'triangle',
-    freqStart: freq * 2,
-    startTime,
-    duration: duration * 0.62,
-    peakGain: peakGain * 0.28,
-    attack: 0.004,
-    detuneCents: 6,
-  })
-  playTone(ctx, dest, {
-    type: 'sine',
-    freqStart: freq * 2.99,
-    startTime,
-    duration: duration * 0.35,
-    peakGain: peakGain * 0.14,
-    attack: 0.003,
-  })
-}
-
-// ── Iconic Sound Effects ─────────────────────────────────────────────────────
-
-export function getSoundEngineStatus(): 'running' | 'suspended' | 'unavailable' {
-  if (!getAudioContextConstructor()) return 'unavailable'
-  if (!audioCtx) return 'suspended'
-  return audioCtx.state === 'running' ? 'running' : 'suspended'
-}
-
 export function playSoundEffect(
   name: SoundEffectName,
-  options?: { tier?: QuestAugmentTier; forcePreview?: boolean }
+  options?: {
+    tier?: QuestAugmentTier
+    forcePreview?: boolean
+    onOutcome?: (result: PlaySoundResult) => void
+  }
 ): boolean {
   const prefs = getActivePrefs()
   if (!options?.forcePreview && (!prefs.sfxEnabled || prefs.sfxVolume <= 0)) {
+    options?.onOutcome?.({ ok: false, reason: 'Hiệu ứng âm thanh đang tắt.' })
     return false
   }
 
-  const ctx = ensureAudioContext()
-  if (!ctx) return false
-
-  const volumeScale = Math.max(
-    0.08,
-    (options?.forcePreview ? Math.max(prefs.sfxVolume, 65) : prefs.sfxVolume) / 100
-  )
-
-  const dispatch = () => {
-    renderSoundEffectNodes(ctx, name, volumeScale, options?.tier)
+  requestIosPlaybackAudioSession()
+  const pool = ensureSfxPool()
+  if (pool.length === 0) {
+    options?.onOutcome?.({ ok: false, reason: 'Trình duyệt không hỗ trợ HTML5 Audio.' })
+    return false
   }
 
-  if (ctx.state === 'suspended') {
-    void ctx.resume().then(dispatch).catch(() => {
-      // Ignore if browser autoplay policy still blocks audio
-    })
-  } else {
-    dispatch()
-  }
+  const el = pool[sfxPoolCursor % pool.length]
+  sfxPoolCursor = (sfxPoolCursor + 1) % pool.length
 
-  return true
-}
-
-function renderSoundEffectNodes(
-  ctx: AudioContext,
-  name: SoundEffectName,
-  volumeScale: number,
-  tierOption?: QuestAugmentTier
-): void {
-  const master = ctx.createGain()
-  master.gain.setValueAtTime(volumeScale * 0.95, ctx.currentTime)
-  master.connect(ctx.destination)
-
-  const now = ctx.currentTime + 0.008
-
-  switch (name) {
-    case 'augmentOpen': {
-      // Hextech Augment offer swell: warm low resonant base + rising golden chimes
-      playTone(ctx, master, {
-        type: 'triangle',
-        freqStart: 146.83, // D3
-        freqEnd: 220,      // A3
-        startTime: now,
-        duration: 0.34,
-        peakGain: 0.22,
-        attack: 0.06,
-        filterFreq: 760,
-      })
-      const notes = [587.33, 739.99, 880, 1174.66] // D5 F#5 A5 D6
-      notes.forEach((f, i) => {
-        playCrystalBell(ctx, master, f, now + 0.03 + i * 0.052, 0.38, 0.24 - i * 0.02)
-      })
-      playFilteredNoise(ctx, master, {
-        startTime: now + 0.02,
-        duration: 0.28,
-        peakGain: 0.07,
-        filterType: 'bandpass',
-        freqStart: 2200,
-        freqEnd: 5600,
-        q: 1.8,
-      })
-      break
-    }
-
-    case 'reroll': {
-      // TFT Reroll: crisp brass latch clack -> 3-tick mechanical gear ratchet -> sparkle pop
-      playFilteredNoise(ctx, master, {
-        startTime: now,
-        duration: 0.04,
-        peakGain: 0.36,
-        filterType: 'bandpass',
-        freqStart: 2600,
-        freqEnd: 1400,
-        q: 3.2,
-      })
-      playTone(ctx, master, {
-        type: 'triangle',
-        freqStart: 920,
-        freqEnd: 310,
-        startTime: now,
-        duration: 0.045,
-        peakGain: 0.34,
-        attack: 0.002,
-      })
-      // Ratchet ticks + card shuffle whoosh
-      const ticks = [1320, 1660, 2090]
-      ticks.forEach((f, i) => {
-        const t = now + 0.032 + i * 0.026
-        playTone(ctx, master, {
-          type: 'square',
-          freqStart: f,
-          freqEnd: f * 0.65,
-          startTime: t,
-          duration: 0.022,
-          peakGain: 0.14,
-          attack: 0.002,
-          filterFreq: 3200,
-        })
-      })
-      playFilteredNoise(ctx, master, {
-        startTime: now + 0.035,
-        duration: 0.11,
-        peakGain: 0.16,
-        filterType: 'bandpass',
-        freqStart: 900,
-        freqEnd: 3400,
-        q: 2.0,
-      })
-      // Clean fresh-card landing sparkle
-      playCrystalBell(ctx, master, 880, now + 0.115, 0.22, 0.2)
-      playCrystalBell(ctx, master, 1318.51, now + 0.145, 0.24, 0.22)
-      break
-    }
-
-    case 'augmentLock': {
-      // Iconic TFT Augment lock: deep sub-thump + crystal snap + tier-tuned resonant chord
-      const tier = tierOption ?? 'gold'
-      playTone(ctx, master, {
-        type: 'sine',
-        freqStart: 142,
-        freqEnd: 46,
-        startTime: now,
-        duration: 0.22,
-        peakGain: 0.56,
-        attack: 0.004,
-      })
-      playFilteredNoise(ctx, master, {
-        startTime: now,
-        duration: 0.075,
-        peakGain: 0.24,
-        filterType: 'bandpass',
-        freqStart: 3200,
-        freqEnd: 900,
-        q: 2.4,
-      })
-      const chordByTier: Record<QuestAugmentTier, number[]> = {
-        silver: [523.25, 659.25, 783.99, 1046.5],             // C5 E5 G5 C6
-        gold: [587.33, 739.99, 880.0, 1174.66],               // D5 F#5 A5 D6
-        prismatic: [587.33, 739.99, 880.0, 1108.73, 1479.98], // D5 F#5 A5 C#6 F#6 Lydian shimmer
-      }
-      const chord = chordByTier[tier]
-      chord.forEach((f, idx) => {
-        playCrystalBell(ctx, master, f, now + 0.012 + idx * 0.022, 0.62, 0.26 - idx * 0.02)
-      })
-      if (tier === 'prismatic') {
-        playCrystalBell(ctx, master, 2349.32, now + 0.11, 0.5, 0.16)
-      }
-      break
-    }
-
-    case 'levelUp': {
-      // TFT Tactician Level-Up radiant fanfare arpeggio + golden sparkle cascade
-      playTone(ctx, master, {
-        type: 'triangle',
-        freqStart: 130.81, // C3
-        startTime: now,
-        duration: 0.55,
-        peakGain: 0.3,
-        attack: 0.02,
-        filterFreq: 640,
-      })
-      playTone(ctx, master, {
-        type: 'triangle',
-        freqStart: 196.0, // G3
-        startTime: now + 0.16,
-        duration: 0.55,
-        peakGain: 0.26,
-        attack: 0.02,
-        filterFreq: 760,
-      })
-      const fanfare = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51] // C5 E5 G5 B5 C6 E6
-      fanfare.forEach((f, idx) => {
-        const isClimax = idx >= fanfare.length - 2
-        playCrystalBell(
-          ctx,
-          master,
-          f,
-          now + idx * 0.068,
-          isClimax ? 0.72 : 0.32,
-          isClimax ? 0.3 : 0.22
-        )
-      })
-      // Radiant golden sparkles
-      ;[2093.0, 2637.02, 3135.96].forEach((f, idx) => {
-        playCrystalBell(ctx, master, f, now + 0.36 + idx * 0.075, 0.45, 0.14)
-      })
-      break
-    }
-
-    case 'ping': {
-      // Iconic LMHT Crystal Sonar Ping ("On My Way / Alert" resonant bell sonar)
-      const baseFreq = 1318.51 // E6 crisp sonar
-      playCrystalBell(ctx, master, baseFreq, now, 0.32, 0.38)
-      playTone(ctx, master, {
-        type: 'sine',
-        freqStart: 1975.53, // B6 metallic sonar overtone
-        startTime: now,
-        duration: 0.24,
-        peakGain: 0.2,
-        attack: 0.002,
-      })
-      // Second resonant echo pulse (+92ms)
-      playCrystalBell(ctx, master, 1760.0, now + 0.092, 0.38, 0.3)
-      playTone(ctx, master, {
-        type: 'sine',
-        freqStart: 2637.02, // E7 shimmer halo
-        startTime: now + 0.092,
-        duration: 0.28,
-        peakGain: 0.14,
-        attack: 0.003,
-      })
-      break
-    }
-
-    case 'pingMissing': {
-      // Iconic LMHT "?" Missing Ping (inquisitive rising dual-tone sonar)
-      playTone(ctx, master, {
-        type: 'sine',
-        freqStart: 987.77, // B5
-        freqEnd: 1174.66,  // D6
-        startTime: now,
-        duration: 0.11,
-        peakGain: 0.34,
-        attack: 0.004,
-      })
-      playCrystalBell(ctx, master, 1479.98, now + 0.095, 0.34, 0.34) // F#6 inquisitive peak
-      playTone(ctx, master, {
-        type: 'triangle',
-        freqStart: 1479.98,
-        freqEnd: 1661.22,
-        startTime: now + 0.095,
-        duration: 0.18,
-        peakGain: 0.16,
-        attack: 0.004,
-      })
-      break
-    }
-
-    case 'cardSwipe': {
-      // Crisp satin card-deck flick
-      playFilteredNoise(ctx, master, {
-        startTime: now,
-        duration: 0.075,
-        peakGain: 0.2,
-        filterType: 'bandpass',
-        freqStart: 1100,
-        freqEnd: 2900,
-        q: 1.9,
-      })
-      playTone(ctx, master, {
-        type: 'sine',
-        freqStart: 480,
-        freqEnd: 240,
-        startTime: now,
-        duration: 0.036,
-        peakGain: 0.12,
-        attack: 0.003,
-      })
-      break
-    }
-
-    case 'topicSelect': {
-      // Subtle crisp Hextech glass click + crystal blip
-      playTone(ctx, master, {
-        type: 'triangle',
-        freqStart: 784,
-        freqEnd: 1174.66,
-        startTime: now,
-        duration: 0.085,
-        peakGain: 0.22,
-        attack: 0.003,
-      })
-      playCrystalBell(ctx, master, 1174.66, now + 0.02, 0.18, 0.14)
-      break
-    }
-
-    case 'questComplete': {
-      // Rewarding completion chord + bright LMHT-inspired confirmation ping
-      playCrystalBell(ctx, master, 659.25, now, 0.26, 0.24)
-      playCrystalBell(ctx, master, 880.0, now + 0.065, 0.3, 0.26)
-      playCrystalBell(ctx, master, 1318.51, now + 0.13, 0.45, 0.34)
-      playTone(ctx, master, {
-        type: 'sine',
-        freqStart: 2637.02,
-        startTime: now + 0.135,
-        duration: 0.32,
-        peakGain: 0.14,
-        attack: 0.004,
-      })
-      break
-    }
-  }
-}
-
-// ── Ambient Hextech Night Sky Pad ────────────────────────────────────────────
-
-function computeAmbientTargetGain(prefs: SoundPreferences): number {
-  return Math.max(0.0001, (prefs.ambientVolume / 100) * 0.28)
-}
-
-function stopAmbientNodes(immediate: boolean): void {
-  if (!ambientRig) return
-  const rig = ambientRig
-  ambientRig = null
-
-  if (rig.sparkleTimerId !== null && typeof window !== 'undefined') {
-    window.clearInterval(rig.sparkleTimerId)
-  }
-
-  const ctx = audioCtx
-  if (!ctx) return
-
-  const now = ctx.currentTime
-  const fadeSec = immediate ? 0.05 : 0.35
-  try {
-    rig.masterGain.gain.cancelScheduledValues(now)
-    rig.masterGain.gain.setValueAtTime(
-      Math.max(0.0001, rig.masterGain.gain.value),
-      now
+  const url = getEffectWavUrl(name, options?.tier ?? 'gold')
+  const vol = Math.max(
+    0.1,
+    Math.min(
+      1,
+      (options?.forcePreview ? Math.max(prefs.sfxVolume, 75) : prefs.sfxVolume) / 100
     )
-    rig.masterGain.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec)
-    const stopAt = now + fadeSec + 0.04
-    for (const osc of rig.oscillators) {
-      osc.stop(stopAt)
-    }
-    rig.lfo.stop(stopAt)
-  } catch {
-    // Ignore already-stopped nodes
-  }
-}
-
-function startAmbientNodes(): void {
-  if (ambientRig) return
-  const ctx = ensureAudioContext()
-  if (!ctx) return
-  if (ctx.state === 'suspended') {
-    void ctx.resume().then(() => {
-      if (!ambientRig) syncAmbientState()
-    }).catch(() => {
-      // Wait for next user gesture
-    })
-    return
-  }
-
-  const prefs = getActivePrefs()
-  const masterGain = ctx.createGain()
-  const now = ctx.currentTime
-  masterGain.gain.setValueAtTime(0.0001, now)
-  masterGain.gain.linearRampToValueAtTime(
-    computeAmbientTargetGain(prefs),
-    now + 0.85
   )
 
-  const lowpass = ctx.createBiquadFilter()
-  lowpass.type = 'lowpass'
-  lowpass.frequency.setValueAtTime(560, now)
-  lowpass.Q.setValueAtTime(0.8, now)
-
-  // Gentle breathing LFO modulating filter warmth
-  const lfo = ctx.createOscillator()
-  const lfoGain = ctx.createGain()
-  lfo.type = 'sine'
-  lfo.frequency.setValueAtTime(0.11, now) // ~9s gentle breath cycle
-  lfoGain.gain.setValueAtTime(170, now)
-  lfo.connect(lfoGain)
-  lfoGain.connect(lowpass.frequency)
-  lfo.start(now)
-
-  // Warm Arcane D-minor9 / F-maj7 floating chord pad
-  const padVoices: ReadonlyArray<{ freq: number; detune: number; type: OscillatorType; vol: number }> = [
-    { freq: 146.83, detune: -4, type: 'sine', vol: 0.42 },     // D3
-    { freq: 220.0, detune: 5, type: 'triangle', vol: 0.24 },   // A3
-    { freq: 261.63, detune: -6, type: 'sine', vol: 0.22 },     // C4
-    { freq: 329.63, detune: 4, type: 'sine', vol: 0.16 },      // E4
-    { freq: 349.23, detune: -3, type: 'sine', vol: 0.14 },     // F4
-  ]
-
-  const oscillators: OscillatorNode[] = []
-  for (const voice of padVoices) {
-    const osc = ctx.createOscillator()
-    const g = ctx.createGain()
-    osc.type = voice.type
-    osc.frequency.setValueAtTime(voice.freq, now)
-    osc.detune.setValueAtTime(voice.detune, now)
-    g.gain.setValueAtTime(voice.vol, now)
-    osc.connect(g)
-    g.connect(lowpass)
-    osc.start(now)
-    oscillators.push(osc)
+  try {
+    el.pause()
+    if (el.src !== url) {
+      el.src = url
+    }
+    el.currentTime = 0
+    el.volume = vol
+    const playPromise = el.play()
+    if (playPromise && typeof playPromise.then === 'function') {
+      void playPromise
+        .then(() => {
+          options?.onOutcome?.({ ok: true })
+        })
+        .catch((err: unknown) => {
+          const msg =
+            err instanceof Error ? `${err.name}: ${err.message}` : 'Trình duyệt chặn phát âm thanh'
+          options?.onOutcome?.({ ok: false, reason: msg })
+        })
+    } else {
+      options?.onOutcome?.({ ok: true })
+    }
+    return true
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Lỗi phát âm thanh'
+    options?.onOutcome?.({ ok: false, reason: msg })
+    return false
   }
-
-  lowpass.connect(masterGain)
-  masterGain.connect(ctx.destination)
-
-  // Soft distant pentatonic crystal chime every ~4.5s
-  const chimeNotes = [587.33, 659.25, 698.46, 880.0, 1046.5, 1174.66]
-  let chimeStep = 0
-  const sparkleTimerId =
-    typeof window !== 'undefined'
-      ? window.setInterval(() => {
-          if (!audioCtx || audioCtx.state !== 'running' || !ambientRig) return
-          const note = chimeNotes[chimeStep % chimeNotes.length]
-          chimeStep += 1
-          playCrystalBell(
-            audioCtx,
-            ambientRig.masterGain,
-            note,
-            audioCtx.currentTime + 0.02,
-            1.4,
-            0.16
-          )
-        }, 4600)
-      : null
-
-  ambientRig = { masterGain, oscillators, lfo, sparkleTimerId }
 }
 
-export function syncAmbientState(): void {
+// ── Seamless Loop Ambient Audio ──────────────────────────────────────────────
+
+function pauseAmbientAudio(): void {
+  if (!ambientAudioEl) return
+  try {
+    ambientAudioEl.pause()
+  } catch {
+    // Ignore
+  }
+}
+
+export function syncAmbientState(onOutcome?: (result: PlaySoundResult) => void): void {
   const prefs = getActivePrefs()
   const isDocVisible = typeof document === 'undefined' ? true : !document.hidden
   const shouldPlay =
@@ -854,26 +980,62 @@ export function syncAmbientState(): void {
     isDocVisible
 
   if (!shouldPlay) {
-    stopAmbientNodes(false)
+    pauseAmbientAudio()
     return
   }
 
-  if (!ambientRig) {
-    startAmbientNodes()
-  } else if (audioCtx) {
-    const now = audioCtx.currentTime
-    ambientRig.masterGain.gain.cancelScheduledValues(now)
-    ambientRig.masterGain.gain.setTargetAtTime(
-      computeAmbientTargetGain(prefs),
-      now,
-      0.15
-    )
+  if (!canUseHtmlAudio()) {
+    onOutcome?.({ ok: false, reason: 'Trình duyệt không hỗ trợ HTML5 Audio.' })
+    return
+  }
+
+  requestIosPlaybackAudioSession()
+  if (!ambientAudioEl) {
+    ambientAudioEl = new Audio(getAmbientWavUrl())
+    ambientAudioEl.loop = true
+    ambientAudioEl.preload = 'auto'
+  }
+  ambientAudioEl.volume = Math.max(0.05, Math.min(1, (prefs.ambientVolume / 100) * 0.55))
+
+  if (ambientAudioEl.paused) {
+    try {
+      const p = ambientAudioEl.play()
+      if (p && typeof p.then === 'function') {
+        void p
+          .then(() => onOutcome?.({ ok: true }))
+          .catch((err: unknown) => {
+            const msg =
+              err instanceof Error ? `${err.name}: ${err.message}` : 'Cần chạm màn hình để bật nhạc nền'
+            onOutcome?.({ ok: false, reason: msg })
+          })
+      } else {
+        onOutcome?.({ ok: true })
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Lỗi phát nhạc nền'
+      onOutcome?.({ ok: false, reason: msg })
+    }
+  } else {
+    onOutcome?.({ ok: true })
   }
 }
 
 /** Test-only reset helper. */
 export function __resetSoundEngineForTests(): void {
-  stopAmbientNodes(true)
+  pauseAmbientAudio()
+  ambientAudioEl = null
+  sfxPool = []
+  sfxPoolCursor = 0
+  for (const url of wavUrlCache.values()) {
+    if (url.startsWith('blob:') && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+      URL.revokeObjectURL(url)
+    }
+  }
+  wavUrlCache.clear()
+  if (silentUnlockUrl?.startsWith('blob:') && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+    URL.revokeObjectURL(silentUnlockUrl)
+  }
+  silentUnlockUrl = null
   cachedPrefs = null
   isVaultUnlockedForAmbient = false
   prefListeners.clear()

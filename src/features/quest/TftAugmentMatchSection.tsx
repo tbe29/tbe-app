@@ -18,7 +18,7 @@ import {
 } from '../../components/TftVisualIcons'
 import { getTacticianTier } from '../../components/tacticianTier'
 import { buildRpgProfileFromLedger, type Quest } from '../../domain/quest'
-import { playSoundEffect } from '../../services/soundEngine'
+import { playSoundEffect, primeSoundChannel } from '../../services/soundEngine'
 import type { SettingsModuleId } from '../settings/settingsConstants'
 import {
   listAllQuestEntitiesForRpg,
@@ -270,6 +270,7 @@ export function TftAugmentMatchSection({
     }
 
     const previousLevel = rpgLevel
+    primeSoundChannel()
     setIsCompleting(true)
     setSectionFeedback(null)
     try {

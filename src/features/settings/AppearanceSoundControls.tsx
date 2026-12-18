@@ -11,10 +11,10 @@ import { useEffect, useState } from 'react'
 import { UiIcon } from '../../components/TftVisualIcons'
 import type { QuestAugmentTier } from '../quest/questAugmentService'
 import {
-  getSoundEngineStatus,
   getSoundPreferencesSnapshot,
   playSoundEffect,
   subscribeSoundPreferences,
+  syncAmbientState,
   unlockSoundEngine,
   updateSoundPreferences,
   type SoundEffectName,
@@ -56,25 +56,31 @@ export function AppearanceSoundControls() {
     unlockSoundEngine()
     const next = updateSoundPreferences({ ambientEnabled: enabled })
     setPrefs(next)
-    setLastPreviewNotice(
-      enabled
-        ? 'Đã bật âm thanh nền Hextech (tự tạm dừng khi khóa Vault).'
-        : 'Đã tắt âm thanh nền Hextech.'
-    )
+    if (!enabled) {
+      setLastPreviewNotice('Đã tắt âm thanh nền Hextech.')
+      return
+    }
+    syncAmbientState((outcome) => {
+      setLastPreviewNotice(
+        outcome.ok
+          ? 'Đang phát âm thanh nền Hextech (tự tạm dừng khi khóa Vault).'
+          : `Chưa phát được nhạc nền: ${outcome.reason ?? 'hãy bấm lại 1 lần nữa'}.`
+      )
+    })
   }
 
   const handlePreview = (item: SoundPreviewButton) => {
-    unlockSoundEngine()
-    const played = playSoundEffect(item.effect, {
+    playSoundEffect(item.effect, {
       tier: item.tier,
       forcePreview: true,
+      onOutcome: (outcome) => {
+        setLastPreviewNotice(
+          outcome.ok
+            ? `Đã phát thành công: ${item.label} ✓`
+            : `Không phát được ${item.label}: ${outcome.reason ?? 'kiểm tra âm lượng máy'}.`
+        )
+      },
     })
-    const status = getSoundEngineStatus()
-    setLastPreviewNotice(
-      played
-        ? `Đang phát thử: ${item.label} (Web Audio: ${status === 'running' ? 'đang chạy' : 'đang đánh thức'}).`
-        : 'Trình duyệt hiện tại không hỗ trợ Web Audio API.'
-    )
   }
 
   return (
@@ -223,9 +229,8 @@ export function AppearanceSoundControls() {
           </div>
         )}
         <p className="bg-helper-note">
-          Trên iPhone, hãy tắt nút gạt Im lặng bên hông máy; trên máy tính, nên
-          mở trực tiếp bằng Chrome/Edge (trình duyệt xem trước nhúng trong IDE
-          thường tắt tiếng mặc định).
+          Âm thanh dùng chuẩn Media Playback WAV cục bộ — chỉ cần tăng âm lượng
+          media của iPhone là nghe rõ (kể cả khi bật nút gạt Im lặng trên iOS 17+).
         </p>
       </div>
     </section>

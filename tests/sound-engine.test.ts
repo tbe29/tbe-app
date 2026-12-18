@@ -6,103 +6,84 @@ import {
   normalizeSoundPreferences,
   parseSoundPreferences,
   playSoundEffect,
+  primeSoundChannel,
   readSoundPreferences,
   saveSoundPreferences,
   setSoundVaultUnlocked,
   SOUND_PREFERENCE_KEY,
+  synthesizeAmbientLoopWavBytes,
+  synthesizeEffectWavBytes,
   updateSoundPreferences,
   type SoundEffectName,
 } from '../src/services/soundEngine'
 
-function createFakeAudioContextClass() {
-  const createdOscillators: Array<{ start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }> = []
-  const createdBuffers: Array<{ start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }> = []
-
-  class FakeAudioParam {
-    value = 0.01
-    setValueAtTime = vi.fn()
-    linearRampToValueAtTime = vi.fn()
-    exponentialRampToValueAtTime = vi.fn()
-    setTargetAtTime = vi.fn()
-    cancelScheduledValues = vi.fn()
-  }
-
-  class FakeNode {
-    connect = vi.fn()
-    disconnect = vi.fn()
-  }
-
-  class FakeGainNode extends FakeNode {
-    gain = new FakeAudioParam()
-  }
-
-  class FakeBiquadFilterNode extends FakeNode {
-    type: BiquadFilterType = 'lowpass'
-    frequency = new FakeAudioParam()
-    Q = new FakeAudioParam()
-  }
-
-  class FakeOscillatorNode extends FakeNode {
-    type: OscillatorType = 'sine'
-    frequency = new FakeAudioParam()
-    detune = new FakeAudioParam()
-    start = vi.fn()
-    stop = vi.fn()
-    constructor() {
-      super()
-      createdOscillators.push(this)
-    }
-  }
-
-  class FakeBufferSourceNode extends FakeNode {
-    buffer: unknown = null
-    start = vi.fn()
-    stop = vi.fn()
-    constructor() {
-      super()
-      createdBuffers.push(this)
-    }
-  }
-
-  class FakeAudioContext {
-    state: AudioContextState = 'running'
-    currentTime = 1.0
-    sampleRate = 44100
-    destination = new FakeNode()
-    resume = vi.fn().mockResolvedValue(undefined)
-    createGain = () => new FakeGainNode()
-    createOscillator = () => new FakeOscillatorNode()
-    createBiquadFilter = () => new FakeBiquadFilterNode()
-    createBufferSource = () => new FakeBufferSourceNode()
-    createBuffer = (_channels: number, length: number, sampleRate: number) => ({
-      sampleRate,
-      getChannelData: () => new Float32Array(length),
-    })
-  }
-
-  return { FakeAudioContext, createdOscillators, createdBuffers }
+function asciiAt(bytes: Uint8Array, offset: number, length: number): string {
+  return String.fromCharCode(...bytes.slice(offset, offset + length))
 }
 
-describe('Offline Web Audio Hextech & LMHT Sound Engine', () => {
+describe('iOS-Proof Offline PCM WAV TFT & LMHT Sound Engine', () => {
   const originalWindow = globalThis.window
   const originalDocument = globalThis.document
+  const originalAudio = globalThis.Audio
+  const originalNavigator = globalThis.navigator
+
+  let createdAudioInstances: Array<{
+    src: string
+    loop: boolean
+    paused: boolean
+    volume: number
+    currentTime: number
+    preload: string
+    play: ReturnType<typeof vi.fn>
+    pause: ReturnType<typeof vi.fn>
+  }> = []
+  let fakeAudioSession: { type?: string }
 
   beforeEach(() => {
     __resetSoundEngineForTests()
+    createdAudioInstances = []
+    fakeAudioSession = { type: 'ambient' }
+
+    class FakeAudio {
+      src: string
+      loop = false
+      paused = true
+      volume = 1
+      currentTime = 0
+      preload = 'auto'
+      play = vi.fn(() => {
+        this.paused = false
+        return Promise.resolve()
+      })
+      pause = vi.fn(() => {
+        this.paused = true
+      })
+      constructor(src = '') {
+        this.src = src
+        createdAudioInstances.push(this)
+      }
+    }
+
     const storage = new Map<string, string>()
-    const { FakeAudioContext } = createFakeAudioContextClass()
+    Object.defineProperty(globalThis, 'Audio', {
+      configurable: true,
+      writable: true,
+      value: FakeAudio,
+    })
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      writable: true,
+      value: { audioSession: fakeAudioSession },
+    })
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
       writable: true,
       value: {
-        AudioContext: FakeAudioContext,
         localStorage: {
           getItem: (k: string) => storage.get(k) ?? null,
           setItem: (k: string, v: string) => storage.set(k, v),
           removeItem: (k: string) => storage.delete(k),
         },
-        setInterval: vi.fn(() => 42),
-        clearInterval: vi.fn(),
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
       },
@@ -129,6 +110,16 @@ describe('Offline Web Audio Hextech & LMHT Sound Engine', () => {
       configurable: true,
       writable: true,
       value: originalDocument,
+    })
+    Object.defineProperty(globalThis, 'Audio', {
+      configurable: true,
+      writable: true,
+      value: originalAudio,
+    })
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      writable: true,
+      value: originalNavigator,
     })
   })
 
@@ -167,7 +158,7 @@ describe('Offline Web Audio Hextech & LMHT Sound Engine', () => {
     })
   })
 
-  it('synthesizes all 9 TFT/LMHT sound effects and honors sfxEnabled & forcePreview', () => {
+  it('synthesizes valid non-silent 16-bit PCM WAV bytes for all 9 effects and 10s ambient loop', () => {
     const allEffects: SoundEffectName[] = [
       'augmentOpen',
       'reroll',
@@ -181,26 +172,64 @@ describe('Offline Web Audio Hextech & LMHT Sound Engine', () => {
     ]
 
     for (const effect of allEffects) {
-      expect(playSoundEffect(effect, { tier: 'prismatic' })).toBe(true)
+      const wav = synthesizeEffectWavBytes(effect, 'prismatic')
+      expect(asciiAt(wav, 0, 4)).toBe('RIFF')
+      expect(asciiAt(wav, 8, 4)).toBe('WAVE')
+      expect(asciiAt(wav, 12, 4)).toBe('fmt ')
+      expect(asciiAt(wav, 36, 4)).toBe('data')
+      expect(wav.byteLength).toBeGreaterThan(4000)
+
+      // Verify waveform actually has audible PCM energy (not all zeros!)
+      const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength)
+      let maxSample = 0
+      for (let off = 44; off < Math.min(wav.byteLength - 2, 16000); off += 2) {
+        const s = Math.abs(view.getInt16(off, true))
+        if (s > maxSample) maxSample = s
+      }
+      expect(maxSample).toBeGreaterThan(8000)
     }
 
-    // Muting SFX stops normal triggers while preview buttons still work when explicitly clicked
+    const ambientWav = synthesizeAmbientLoopWavBytes()
+    expect(asciiAt(ambientWav, 0, 4)).toBe('RIFF')
+    expect(asciiAt(ambientWav, 8, 4)).toBe('WAVE')
+    expect(ambientWav.byteLength).toBeGreaterThan(400_000)
+  })
+
+  it('requests iOS playback AudioSession, plays via HTML5 Audio, honors mute & forcePreview', async () => {
+    primeSoundChannel()
+    expect(fakeAudioSession.type).toBe('playback')
+
+    let lastOutcome: { ok: boolean; reason?: string } | null = null
+    expect(
+      playSoundEffect('ping', {
+        onOutcome: (res) => {
+          lastOutcome = res
+        },
+      })
+    ).toBe(true)
+    await Promise.resolve()
+    expect(lastOutcome).toEqual({ ok: true })
+    expect(createdAudioInstances.some((el) => el.play.mock.calls.length > 0)).toBe(true)
+
     updateSoundPreferences({ sfxEnabled: false })
     expect(getSoundPreferencesSnapshot().sfxEnabled).toBe(false)
     expect(playSoundEffect('reroll')).toBe(false)
     expect(playSoundEffect('reroll', { forcePreview: true })).toBe(true)
   })
 
-  it('starts ambient pad only when unlocked + enabled and stops cleanly on Vault lock', () => {
-    updateSoundPreferences({ ambientEnabled: true, ambientVolume: 40 })
-    // Vault still locked -> interval not started yet
-    expect(window.setInterval).not.toHaveBeenCalled()
+  it('loops ambient WAV only when Vault is unlocked and pauses immediately on lock', () => {
+    updateSoundPreferences({ ambientEnabled: true, ambientVolume: 60 })
+    // Vault locked -> ambient Audio not created/playing
+    expect(createdAudioInstances.filter((el) => el.loop)).toHaveLength(0)
 
     setSoundVaultUnlocked(true)
-    expect(window.setInterval).toHaveBeenCalledTimes(1)
+    const ambientPlayers = createdAudioInstances.filter((el) => el.loop)
+    expect(ambientPlayers).toHaveLength(1)
+    expect(ambientPlayers[0].play).toHaveBeenCalledTimes(1)
+    expect(ambientPlayers[0].paused).toBe(false)
 
-    // Locking Vault cleans up ambient chime interval cleanly
     setSoundVaultUnlocked(false)
-    expect(window.clearInterval).toHaveBeenCalledWith(42)
+    expect(ambientPlayers[0].pause).toHaveBeenCalledTimes(1)
+    expect(ambientPlayers[0].paused).toBe(true)
   })
 })
