@@ -8,6 +8,7 @@ import {
   buildDerivedCalendarProjection,
   getAiHubControlSummary,
   mutateAiControlState,
+  runLocalBackgroundQueueCycle,
   runUnifiedAiAssistantPipeline,
   subscribeAiControlState,
   type AiPermissionScope,
@@ -61,6 +62,8 @@ export function AiControlCenterSection() {
   const [summary, setSummary] = useState(() => getAiHubControlSummary())
   const [instruction, setInstruction] = useState('Đánh giá tiến độ và gợi ý 1 Quest phù hợp nhất')
   const [isRunning, setIsRunning] = useState(false)
+  const [isRunningBgCycle, setIsRunningBgCycle] = useState(false)
+  const [bgNotice, setBgNotice] = useState<string | null>(null)
   const [runNotice, setRunNotice] = useState<string | null>(null)
   const [runError, setRunError] = useState<string | null>(null)
   const [lastStagedIds, setLastStagedIds] = useState<string[]>([])
@@ -116,9 +119,35 @@ export function AiControlCenterSection() {
   }
 
   const handleTogglePauseBg = () => {
+    setBgNotice(null)
     mutateAiControlState(({ background }) => {
       background.setPaused(!background.getSnapshot().pausedByUser)
     })
+  }
+
+  const handleRunBgCycle = async () => {
+    if (!vaultKey || typeof vaultMeta?.activeGeneration !== 'number' || isRunningBgCycle) {
+      setBgNotice('Cần mở khóa Vault để chạy thử chu kỳ nền cục bộ.')
+      return
+    }
+    setIsRunningBgCycle(true)
+    setBgNotice(null)
+    try {
+      const res = await runLocalBackgroundQueueCycle({
+        vaultKey,
+        repository,
+        expectedGeneration: vaultMeta.activeGeneration,
+        calendarSessionStatus: calendarSession.status,
+        calendarEvents: calendarSession.events,
+        calendarLastSyncedAt: calendarSession.lastSyncedAt,
+        todayDateKey,
+      })
+      setBgNotice(res.message)
+    } catch (err) {
+      setBgNotice(err instanceof Error ? err.message : 'Không thể chạy chu kỳ hàng đợi.')
+    } finally {
+      setIsRunningBgCycle(false)
+    }
   }
 
   const handleSelectProviderMode = (mode: SelectedLocalProviderMode) => {
@@ -428,6 +457,14 @@ export function AiControlCenterSection() {
           <div className="selftest-button-row" style={{ marginBottom: '0.6rem' }}>
             <button
               type="button"
+              className="selftest-action-btn"
+              onClick={() => void handleRunBgCycle()}
+              disabled={isRunningBgCycle || isStopped || state.backgroundAgent.pausedByUser}
+            >
+              {isRunningBgCycle ? 'Đang chạy chu kỳ…' : 'Chạy 1 chu kỳ Queue cục bộ (0₫)'}
+            </button>
+            <button
+              type="button"
               className="theme-toggle-btn"
               aria-pressed={state.backgroundAgent.pausedByUser}
               onClick={handleTogglePauseBg}
@@ -435,6 +472,14 @@ export function AiControlCenterSection() {
               {state.backgroundAgent.pausedByUser ? 'Đang tạm dừng Queue (Tiếp tục)' : 'Tạm dừng Queue cục bộ'}
             </button>
           </div>
+          <p className="module-item-desc" style={{ marginBottom: '0.5rem' }}>
+            Hàng đợi đã ghi nhận: <strong>{state.backgroundAgent.jobs.length}</strong> job (tối đa 2 lượt thử / job, 0₫).
+          </p>
+          {bgNotice && (
+            <div className="vault-info-banner" role="status" style={{ marginBottom: '0.6rem' }}>
+              {bgNotice}
+            </div>
+          )}
           {state.auditTrail.length === 0 ? (
             <p className="module-item-desc">Chưa có hoạt động AI nào được ghi nhận trong phiên này.</p>
           ) : (

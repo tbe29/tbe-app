@@ -10,6 +10,7 @@ import { CalendarSessionContext } from './app/CalendarSessionContext'
 import { VaultProvider } from './app/VaultContext'
 import { useVault } from './app/vaultContextInstance'
 import { DashboardSection } from './features/DashboardSection'
+import { FloatingAiChatWidget } from './features/ai/FloatingAiChatWidget'
 import {
   GoogleCalendarSection,
   type GoogleCalendarEvent,
@@ -443,6 +444,11 @@ function UnlockedAppShell({
           />
         </div>
         </main>
+
+        <FloatingAiChatWidget
+          key={`ai_chat_${vaultMeta?.activeGeneration ?? 0}`}
+          onOpenModule={openSettingsModule}
+        />
       </CalendarSessionContext.Provider>
 
       <nav className="bottom-nav" aria-label="Điều hướng chính">

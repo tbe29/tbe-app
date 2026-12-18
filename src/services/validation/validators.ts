@@ -34,6 +34,8 @@ import {
   FINANCE_WALLET_INIT_ID,
   FINANCE_WEEK_ID_PREFIX,
   type StudyNote,
+  type TftMatchReview,
+  type TftMistakeCategory,
   type ThemeMode,
   type VaultMetadata,
   type WidgetId,
@@ -822,6 +824,91 @@ export function validateCalendarScheduleSnapshot(
   }
 }
 
+const VALID_TFT_MISTAKE_CATEGORIES: ReadonlySet<TftMistakeCategory> = new Set([
+  'economy',
+  'positioning',
+  'rolling_tempo',
+  'itemization',
+  'pivot_transition',
+  'augment_choice',
+  'scouting',
+  'other',
+])
+
+export function validateTftMatchReview(
+  review: unknown
+): asserts review is TftMatchReview {
+  if (!isPlainObject(review)) {
+    throw new Error('TftMatchReview phải là một đối tượng hợp lệ.')
+  }
+  const allowedKeys = new Set([
+    'id',
+    'placement',
+    'compPlayed',
+    'mistakeCategory',
+    'lessonNote',
+    'durationMinutes',
+    'matchDate',
+    'createdAt',
+    'updatedAt',
+  ])
+  assertOnlyAllowedKeys(review, allowedKeys, 'TftMatchReview')
+
+  if (!isNonEmptyString(review.id) || review.id.length > 128) {
+    throw new Error('TftMatchReview.id không hợp lệ.')
+  }
+  if (
+    typeof review.placement !== 'number' ||
+    !Number.isInteger(review.placement) ||
+    review.placement < 1 ||
+    review.placement > 8
+  ) {
+    throw new Error('TftMatchReview.placement phải là số nguyên từ 1 đến 8.')
+  }
+  if (!isNonEmptyString(review.compPlayed) || review.compPlayed.length > 100) {
+    throw new Error('TftMatchReview.compPlayed phải là chuỗi từ 1 đến 100 ký tự.')
+  }
+  if (
+    typeof review.mistakeCategory !== 'string' ||
+    !VALID_TFT_MISTAKE_CATEGORIES.has(review.mistakeCategory as TftMistakeCategory)
+  ) {
+    throw new Error('TftMatchReview.mistakeCategory không hợp lệ.')
+  }
+  if (
+    review.lessonNote !== undefined &&
+    (typeof review.lessonNote !== 'string' || review.lessonNote.length > 1000)
+  ) {
+    throw new Error('TftMatchReview.lessonNote phải là chuỗi tối đa 1000 ký tự.')
+  }
+  if (
+    review.durationMinutes !== undefined &&
+    (typeof review.durationMinutes !== 'number' ||
+      !Number.isInteger(review.durationMinutes) ||
+      review.durationMinutes < 5 ||
+      review.durationMinutes > 180)
+  ) {
+    throw new Error('TftMatchReview.durationMinutes phải là số nguyên từ 5 đến 180.')
+  }
+  if (
+    typeof review.matchDate !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(review.matchDate)
+  ) {
+    throw new Error('TftMatchReview.matchDate phải có định dạng YYYY-MM-DD.')
+  }
+  if (
+    !isNonEmptyString(review.createdAt) ||
+    Number.isNaN(Date.parse(review.createdAt))
+  ) {
+    throw new Error('TftMatchReview.createdAt phải là chuỗi ISO hợp lệ.')
+  }
+  if (
+    !isNonEmptyString(review.updatedAt) ||
+    Number.isNaN(Date.parse(review.updatedAt))
+  ) {
+    throw new Error('TftMatchReview.updatedAt phải là chuỗi ISO hợp lệ.')
+  }
+}
+
 /**
  * Kiểm tra dữ liệu nghiệp vụ sau giải mã dựa theo module và recordId.
  */
@@ -934,6 +1021,14 @@ export function validateRecordPayloadByModule(
       )
     }
     validateCalendarScheduleSnapshot(data)
+    return
+  }
+
+  if (module === 'tft_matches') {
+    validateTftMatchReview(data)
+    if (data.id !== recordId) {
+      throw new Error('TftMatchReview.id không khớp với ID bản ghi.')
+    }
     return
   }
 

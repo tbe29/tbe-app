@@ -296,4 +296,36 @@ export interface CalendarScheduleSnapshot {
   updatedAt: string
 }
 
+// ============================================================================
+// SCHEMA: TftMatchReview (Encrypted Local TFT Practice Log - WS3)
+// ============================================================================
+
+export type TftMistakeCategory =
+  | 'economy'
+  | 'positioning'
+  | 'rolling_tempo'
+  | 'itemization'
+  | 'pivot_transition'
+  | 'augment_choice'
+  | 'scouting'
+  | 'other'
+
+export interface TftMatchReview {
+  id: string
+  /** Hạng trận TFT từ 1 đến 8. */
+  placement: number
+  /** Tên đội hình / bài đã chơi (tối đa 100 ký tự). */
+  compPlayed: string
+  /** Nhóm lỗi chiến thuật chính cần khắc phục sau trận. */
+  mistakeCategory: TftMistakeCategory
+  /** Ghi chú rút kinh nghiệm hoặc bài học chính (tùy chọn). */
+  lessonNote?: string
+  /** Thời lượng phiên chơi/review (phút, tùy chọn, 5–180). */
+  durationMinutes?: number
+  /** Ngày trận đấu YYYY-MM-DD theo múi giờ địa phương. */
+  matchDate: string
+  createdAt: string
+  updatedAt: string
+}
+
 

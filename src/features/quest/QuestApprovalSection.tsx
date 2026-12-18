@@ -37,9 +37,18 @@ import {
   deferQuestProposalRecord,
   editStagedQuestProposal,
   listQuestProposalsWithEnvelopeMeta,
+  QuestQuotaExceededError,
   rejectQuestProposalRecord,
   reopenDeferredQuestProposalRecord,
+  stageQuestProposal,
 } from './questProposalService'
+import { buildStudyImprovementRawProposal } from '../study/studySessionHelper'
+import { listStudyNotesWithEnvelopeMeta } from '../studyNoteService'
+import {
+  buildTftImprovementRawProposal,
+  computeTftPracticeStats,
+  listTftMatchReviewsWithEnvelopeMeta,
+} from '../tft/tftService'
 import {
   previewQuestIntelligencePipeline,
   runAndStageQuestIntelligencePipeline,
@@ -115,6 +124,7 @@ export function QuestApprovalSection() {
   const [reasonCodeChoice, setReasonCodeChoice] = useState<'' | QuestFeedbackReasonCode>('')
 
   const [busyRecordId, setBusyRecordId] = useState<string | null>(null)
+  const [plannerFocus, setPlannerFocus] = useState<'auto' | 'study' | 'tft' | 'life'>('auto')
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -630,6 +640,58 @@ export function QuestApprovalSection() {
       'planner_stage',
       undefined,
       async ({ vaultKey: key, expectedGeneration, abortSignal, assertSameSession }) => {
+        if (plannerFocus === 'tft') {
+          try {
+            const { matches } = await listTftMatchReviewsWithEnvelopeMeta({
+              vaultKey: key,
+              repository,
+            })
+            const stats = computeTftPracticeStats(matches)
+            const staged = await stageQuestProposal({
+              vaultKey: key,
+              repository,
+              rawProposal: buildTftImprovementRawProposal({
+                stats,
+                latestMatch: matches[0] ?? null,
+                vaultGeneration: expectedGeneration,
+              }),
+              expectedGeneration,
+            })
+            return staged.deduplicated
+              ? `Đề xuất TFT "${staged.proposal.title}" đã tồn tại ở trạng thái chờ duyệt.`
+              : `Đã tạo 1 đề xuất TFT "${staged.proposal.title}" ở trạng thái chờ duyệt.`
+          } catch (err) {
+            if (err instanceof QuestQuotaExceededError) return err.message
+            throw err
+          }
+        }
+        if (plannerFocus === 'study') {
+          try {
+            const { notes } = await listStudyNotesWithEnvelopeMeta({
+              vaultKey: key,
+              repository,
+            })
+            const latestNote = notes[0]
+            const staged = await stageQuestProposal({
+              vaultKey: key,
+              repository,
+              rawProposal: buildStudyImprovementRawProposal({
+                subject: latestNote?.subject || 'Học tập trọng tâm',
+                topic: latestNote?.title || 'Ôn tập và tóm tắt kiến thức chính',
+                targetMinutes: 25,
+                vaultGeneration: expectedGeneration,
+                existingNotesCount: notes.length,
+              }),
+              expectedGeneration,
+            })
+            return staged.deduplicated
+              ? `Đề xuất Học tập "${staged.proposal.title}" đã tồn tại ở trạng thái chờ duyệt.`
+              : `Đã tạo 1 đề xuất Học tập "${staged.proposal.title}" ở trạng thái chờ duyệt.`
+          } catch (err) {
+            if (err instanceof QuestQuotaExceededError) return err.message
+            throw err
+          }
+        }
         const res = await runAndStageQuestIntelligencePipeline({
           vaultKey: key,
           repository,
@@ -838,6 +900,27 @@ export function QuestApprovalSection() {
               {intelligencePreview.aiCoach.aiBoundaryNote}
             </p>
 
+            <div className="filter-chip-row" role="group" aria-label="Chọn nhánh ưu tiên đề xuất Quest" style={{ marginTop: '0.45rem', marginBottom: '0.45rem' }}>
+              {(
+                [
+                  { id: 'auto', label: 'Tự động cân bằng' },
+                  { id: 'study', label: 'Học tập (Study)' },
+                  { id: 'tft', label: 'Chiến thuật (TFT)' },
+                  { id: 'life', label: 'Đời sống (Life)' },
+                ] as const
+              ).map((branch) => (
+                <button
+                  key={branch.id}
+                  type="button"
+                  className="filter-chip"
+                  aria-pressed={plannerFocus === branch.id}
+                  onClick={() => setPlannerFocus(branch.id)}
+                  disabled={isLoading || busyRecordId !== null}
+                >
+                  {branch.label}
+                </button>
+              ))}
+            </div>
             <div className="selftest-button-row" style={{ marginTop: '0.25rem' }}>
               <button
                 type="button"
@@ -845,7 +928,11 @@ export function QuestApprovalSection() {
                 onClick={() => void handleStageLocalSmartProposal()}
                 disabled={isLoading || busyRecordId !== null}
               >
-                {busyRecordId === 'planner_stage' ? 'Đang lập đề xuất...' : 'Tạo 1 đề xuất phù hợp'}
+                {busyRecordId === 'planner_stage'
+                  ? 'Đang lập đề xuất...'
+                  : plannerFocus === 'auto'
+                    ? 'Tạo 1 đề xuất phù hợp'
+                    : `Tạo 1 đề xuất ${plannerFocus === 'study' ? 'Học tập' : plannerFocus === 'tft' ? 'TFT' : 'Đời sống'}`}
               </button>
             </div>
           </div>

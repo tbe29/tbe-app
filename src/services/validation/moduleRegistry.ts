@@ -150,11 +150,11 @@ export const AUTHORITATIVE_MODULE_REGISTRY: Readonly<Record<ModuleKey, Authorita
   },
   tft_matches: {
     module: 'tft_matches',
-    status: 'reserved_inactive',
+    status: 'implemented',
     aiReadable: false,
     permanentlyProhibitedForAi: false,
-    schemaValidated: false,
-    description: 'Reserved placeholder for future local TFT match history',
+    schemaValidated: true,
+    description: 'Encrypted local TFT match reviews and tactical mistake logs (Backup v1 compatible)',
   },
 }
 

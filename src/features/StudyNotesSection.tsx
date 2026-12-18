@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useVault } from '../app/vaultContextInstance'
 import type { StudyNote } from '../types/models'
+import { getLocalDateKey } from '../utils/dateKey'
 import { focusAndScrollField } from '../utils/focusField'
 import { extractUniqueSubjects, filterStudyNotes } from './moduleFilters'
+import {
+  QuestQuotaExceededError,
+  stageQuestProposal,
+} from './quest/questProposalService'
+import { useOpenSettingsModule } from './settings/SettingsNavigationContext'
+import {
+  buildStudyImprovementRawProposal,
+  buildStudySessionNoteDraft,
+  formatFocusClock,
+  STUDY_FOCUS_PRESETS,
+} from './study/studySessionHelper'
 import {
   createStudyNote,
   deleteStudyNote,
@@ -17,6 +29,7 @@ function formatDate(iso: string): string {
 
 export function StudyNotesSection() {
   const { vaultKey, vaultMeta, repository, refreshVaultState } = useVault()
+  const openSettingsModule = useOpenSettingsModule()
   const [notes, setNotes] = useState<StudyNote[]>([])
   const [envelopeVersions, setEnvelopeVersions] = useState<Record<string, string>>({})
   const [loadedGeneration, setLoadedGeneration] = useState<number | undefined>(undefined)
@@ -45,6 +58,100 @@ export function StudyNotesSection() {
       }),
     [notes, selectedSubject, searchQuery]
   )
+
+  // WS3 Study Improvement — Focus Session Timer state (RAM-only)
+  const [focusPresetMin, setFocusPresetMin] = useState<number>(25)
+  const [focusRemainingSec, setFocusRemainingSec] = useState<number>(25 * 60)
+  const [focusRunning, setFocusRunning] = useState(false)
+  const [focusSubject, setFocusSubject] = useState('')
+  const [focusTopic, setFocusTopic] = useState('')
+  const [stagingStudyQuest, setStagingStudyQuest] = useState(false)
+  const [studyQuestStaged, setStudyQuestStaged] = useState(false)
+
+  useEffect(() => {
+    if (!focusRunning) return
+    const timer = window.setInterval(() => {
+      setFocusRemainingSec((prev) => {
+        if (prev <= 1) {
+          setFocusRunning(false)
+          setNotice('Hoàn tất phiên học tập trung! Bạn có thể lưu ghi chú tổng kết hoặc tạo Đề xuất Quest Học tập.')
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [focusRunning])
+
+  const selectFocusPreset = (minutes: number) => {
+    setFocusRunning(false)
+    setFocusPresetMin(minutes)
+    setFocusRemainingSec(minutes * 60)
+  }
+
+  const openNoteFromFocusSession = () => {
+    const elapsedSec = Math.max(0, focusPresetMin * 60 - focusRemainingSec)
+    const elapsedMinutes = Math.max(1, Math.round(elapsedSec / 60) || focusPresetMin)
+    const draft = buildStudySessionNoteDraft({
+      subject: focusSubject || selectedSubject,
+      topic: focusTopic,
+      plannedMinutes: focusPresetMin,
+      elapsedMinutes,
+      dateKey: getLocalDateKey(new Date()),
+    })
+    reset()
+    setTitle(draft.title)
+    setSubject(draft.subject)
+    setContent(draft.content)
+    setDeleteId(null)
+    setError(null)
+    setNotice(null)
+    setIsFormOpen(true)
+    window.requestAnimationFrame(() => focusAndScrollField('study-note-title'))
+  }
+
+  const handleStageStudyQuest = async () => {
+    if (!vaultKey) return
+    const sessionGeneration = loadedGeneration ?? vaultMeta?.activeGeneration
+    if (typeof sessionGeneration !== 'number') {
+      setError('Chưa xác định được phiên bản Vault hiện tại.')
+      return
+    }
+    setStagingStudyQuest(true)
+    setError(null)
+    setNotice(null)
+    setStudyQuestStaged(false)
+    try {
+      const rawProposal = buildStudyImprovementRawProposal({
+        subject: focusSubject || selectedSubject || subjects[0] || 'Học tập',
+        topic: focusTopic,
+        targetMinutes: focusPresetMin,
+        vaultGeneration: sessionGeneration,
+        existingNotesCount: notes.length,
+      })
+      const staged = await stageQuestProposal({
+        vaultKey,
+        repository,
+        rawProposal,
+        expectedGeneration: sessionGeneration,
+      })
+      await refreshVaultState().catch(() => {})
+      setStudyQuestStaged(true)
+      setNotice(
+        staged.deduplicated
+          ? `Đề xuất "${staged.proposal.title}" đã nằm sẵn trong hàng chờ duyệt.`
+          : `Đã tạo đề xuất Quest Học tập "${staged.proposal.title}" ở trạng thái chờ duyệt.`
+      )
+    } catch (err) {
+      if (err instanceof QuestQuotaExceededError) {
+        setError(err.message)
+      } else {
+        setError(err instanceof Error ? err.message : 'Không thể tạo đề xuất Quest Học tập.')
+      }
+    } finally {
+      setStagingStudyQuest(false)
+    }
+  }
 
   const reload = useCallback(async () => {
     if (!vaultKey) return
@@ -222,7 +329,107 @@ export function StudyNotesSection() {
         </>
       ) : (
         <>
-          {error && <div className="vault-error-banner" role="alert">{error}</div>}{notice && <div className="vault-info-banner" role="status">{notice}</div>}
+          {error && <div className="vault-error-banner" role="alert">{error}</div>}
+          {notice && (
+            <div className="vault-info-banner" role="status">
+              <span>{notice}</span>
+              {studyQuestStaged && openSettingsModule && (
+                <div className="selftest-button-row" style={{ marginTop: '0.45rem' }}>
+                  <button
+                    type="button"
+                    className="theme-toggle-btn"
+                    onClick={() => openSettingsModule('quests')}
+                  >
+                    Mở Đề xuất Quest →
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* WS3 Study Improvement: Collapsible Focus Session Timer */}
+          <details className="study-focus-panel">
+            <summary className="study-focus-summary">
+              <span>⏱ Phiên học tập trung (Study Focus)</span>
+              <strong className="study-focus-clock-pill" aria-live="off">
+                {formatFocusClock(focusRemainingSec)}
+              </strong>
+            </summary>
+            <div className="study-focus-body">
+              <div className="filter-chip-row" role="group" aria-label="Chọn thời lượng phiên học">
+                {STUDY_FOCUS_PRESETS.map((min) => (
+                  <button
+                    key={min}
+                    type="button"
+                    className="filter-chip"
+                    aria-pressed={focusPresetMin === min}
+                    onClick={() => selectFocusPreset(min)}
+                  >
+                    {min} phút
+                  </button>
+                ))}
+              </div>
+              <div className="finance-form-grid">
+                <label className="form-field">
+                  <span className="form-label">Môn học</span>
+                  <input
+                    className="form-input"
+                    type="text"
+                    maxLength={80}
+                    value={focusSubject}
+                    onChange={(e) => setFocusSubject(e.target.value)}
+                    placeholder={selectedSubject || subjects[0] || 'Ví dụ: Giải tích / IELTS'}
+                  />
+                </label>
+                <label className="form-field">
+                  <span className="form-label">Chủ đề phiên này</span>
+                  <input
+                    className="form-input"
+                    type="text"
+                    maxLength={100}
+                    value={focusTopic}
+                    onChange={(e) => setFocusTopic(e.target.value)}
+                    placeholder="Ví dụ: Chương 3 — Chuỗi số"
+                  />
+                </label>
+              </div>
+              <div className="selftest-button-row">
+                <button
+                  type="button"
+                  className="selftest-action-btn"
+                  onClick={() => setFocusRunning((running) => !running)}
+                >
+                  {focusRunning
+                    ? 'Tạm dừng'
+                    : focusRemainingSec < focusPresetMin * 60 && focusRemainingSec > 0
+                      ? 'Tiếp tục'
+                      : 'Bắt đầu học'}
+                </button>
+                <button
+                  type="button"
+                  className="theme-toggle-btn"
+                  onClick={() => selectFocusPreset(focusPresetMin)}
+                >
+                  Đặt lại
+                </button>
+                <button
+                  type="button"
+                  className="theme-toggle-btn"
+                  onClick={openNoteFromFocusSession}
+                >
+                  Ghi chú phiên này
+                </button>
+                <button
+                  type="button"
+                  className="theme-toggle-btn"
+                  onClick={() => void handleStageStudyQuest()}
+                  disabled={stagingStudyQuest || !vaultKey}
+                >
+                  {stagingStudyQuest ? 'Đang lập Quest…' : 'Tạo Đề xuất Quest Học tập'}
+                </button>
+              </div>
+            </div>
+          </details>
           {!loading && notes.length > 0 && (
             <div className="module-toolbar">
               <div className="module-search-wrap">

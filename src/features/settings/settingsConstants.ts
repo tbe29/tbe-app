@@ -16,6 +16,7 @@ export type SettingsModuleId =
   | 'finance'
   | 'journal'
   | 'study-notes'
+  | 'tft'
   | 'calendar'
   | 'analytics'
   | 'vault-passphrase'
