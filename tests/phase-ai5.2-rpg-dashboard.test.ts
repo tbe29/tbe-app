@@ -77,9 +77,10 @@ describe('Phase AI-5.2 — Personal RPG Dashboard Contracts & UI Integration', (
     }
   })
 
-  it('1. Architectural invariants: two primary tabs preserved, RpgDashboardSection reads via loadRpgProjection without direct IndexedDB/XP math, and SW precaches chunk', () => {
+  it('1. Architectural invariants: streamlined Home/Avatar navigation preserved, RpgDashboardSection reads via loadRpgProjection without direct IndexedDB/XP math, and SW precaches chunk', () => {
     const appTsx = fs.readFileSync(path.resolve('D:/MyLife/src/App.tsx'), 'utf8')
-    assert.equal(appTsx.includes("type NavTabId = 'home' | 'settings'"), true)
+    assert.equal(appTsx.includes("type AppView = 'home' | 'module' | 'system-hub'"), true)
+    assert.equal(appTsx.includes('bottom-nav'), false)
 
     const constantsTs = fs.readFileSync(
       path.resolve('D:/MyLife/src/features/settings/settingsConstants.ts'),

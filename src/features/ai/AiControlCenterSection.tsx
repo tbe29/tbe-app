@@ -6,13 +6,22 @@ import {
   AI_GEMINI_LIVE_ENABLED,
   ALLOWED_AI_PERMISSION_SCOPES,
   buildDerivedCalendarProjection,
+  clearRamGeminiFallbackKey,
+  GEMINI_ASK_MODEL_OPTIONS,
   getAiHubControlSummary,
+  hasRamGeminiFallbackKey,
   mutateAiControlState,
+  probeGeminiProxyHealth,
+  readGeminiProxyConfig,
   runLocalBackgroundQueueCycle,
   runUnifiedAiAssistantPipeline,
+  saveGeminiProxyConfig,
+  setRamGeminiFallbackKey,
   subscribeAiControlState,
+  subscribeGeminiProxyConfig,
   type AiPermissionScope,
   type AiProviderRuntimeStatus,
+  type GeminiAskFreeModel,
   type SelectedLocalProviderMode,
 } from '../../services/ai'
 import { AI_CLOUD_WORKSPACE_ENABLED } from '../../services/aiSync/featureFlag'
@@ -68,8 +77,32 @@ export function AiControlCenterSection() {
   const [runError, setRunError] = useState<string | null>(null)
   const [lastStagedIds, setLastStagedIds] = useState<string[]>([])
 
+  // Gemini Zero-Context Proxy Configuration (URL + Free Model only; optional RAM fallback key never saved to storage)
+  const [proxyUrlInput, setProxyUrlInput] = useState(
+    () => readGeminiProxyConfig().proxyBaseUrl
+  )
+  const [proxyModel, setProxyModel] = useState<GeminiAskFreeModel>(
+    () => readGeminiProxyConfig().model
+  )
+  const [ramKeyDraft, setRamKeyDraft] = useState('')
+  const [ramKeyActive, setRamKeyActive] = useState(() => hasRamGeminiFallbackKey())
+  const [proxyStatusMsg, setProxyStatusMsg] = useState<{
+    kind: 'ok' | 'error'
+    text: string
+  } | null>(null)
+  const [probingProxy, setProbingProxy] = useState(false)
+
   useEffect(() => {
-    return subscribeAiControlState(() => setSummary(getAiHubControlSummary()))
+    const unsubControl = subscribeAiControlState(() =>
+      setSummary(getAiHubControlSummary())
+    )
+    const unsubProxy = subscribeGeminiProxyConfig(() => {
+      setRamKeyActive(hasRamGeminiFallbackKey())
+    })
+    return () => {
+      unsubControl()
+      unsubProxy()
+    }
   }, [])
 
   const { state, providerStatus, costSummary } = summary
@@ -147,6 +180,47 @@ export function AiControlCenterSection() {
       setBgNotice(err instanceof Error ? err.message : 'Không thể chạy chu kỳ hàng đợi.')
     } finally {
       setIsRunningBgCycle(false)
+    }
+  }
+
+  const handleSaveProxyConfig = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setProxyStatusMsg(null)
+    try {
+      const saved = saveGeminiProxyConfig({
+        proxyBaseUrl: proxyUrlInput,
+        model: proxyModel,
+      })
+      setProxyUrlInput(saved.proxyBaseUrl)
+      if (ramKeyDraft.trim()) {
+        setRamGeminiFallbackKey(ramKeyDraft.trim())
+        setRamKeyDraft('')
+      }
+      setProxyStatusMsg({
+        kind: 'ok',
+        text: saved.proxyBaseUrl
+          ? `Đã lưu Gemini Proxy (${saved.proxyBaseUrl} · ${saved.model}).`
+          : 'Đã xóa URL Proxy (chỉ dùng Engine Cục bộ 0₫).',
+      })
+    } catch (err) {
+      setProxyStatusMsg({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Không thể lưu cấu hình Proxy.',
+      })
+    }
+  }
+
+  const handleProbeProxy = async () => {
+    setProbingProxy(true)
+    setProxyStatusMsg(null)
+    try {
+      const res = await probeGeminiProxyHealth(proxyUrlInput)
+      setProxyStatusMsg({
+        kind: res.reachable ? 'ok' : 'error',
+        text: res.message,
+      })
+    } finally {
+      setProbingProxy(false)
     }
   }
 
@@ -332,6 +406,114 @@ export function AiControlCenterSection() {
           </div>
         </article>
       </div>
+
+      {/* Gemini Zero-Context Ask Proxy Configuration */}
+      <form
+        className="surface-subcard ai-proxy-config-card"
+        onSubmit={handleSaveProxyConfig}
+        style={{ marginTop: '0.75rem' }}
+        aria-labelledby="ai-gemini-proxy-heading"
+      >
+        <div className="card-header">
+          <h3 id="ai-gemini-proxy-heading" className="card-title">
+            Hỏi đáp Gemini qua Worker Proxy (Zero-Context · 0₫)
+          </h3>
+          <span className="phase-tag">
+            {proxyUrlInput.trim() ? 'Proxy sẵn sàng' : 'Chưa gắn Proxy'}
+          </span>
+        </div>
+        <p className="module-item-desc">
+          Trình duyệt <strong>tuyệt đối không</strong> gọi thẳng Google và <strong>không gửi bất kỳ dữ liệu Vault nào</strong>.
+          Bước 1: Lấy <strong>Free Tier API Key (0₫, không bật Billing)</strong> tại Google AI Studio và đặt vào{' '}
+          <code>ai-gateway/.dev.vars</code> (hoặc Cloudflare Worker Secret). Bước 2: Nhập URL Worker bên dưới.
+        </p>
+
+        <div className="tft-import-grid">
+          <label className="form-field">
+            <span className="form-label">URL Worker Proxy (ai-gateway)</span>
+            <input
+              type="url"
+              className="form-input"
+              placeholder="http://127.0.0.1:8787 hoặc https://worker.workers.dev"
+              value={proxyUrlInput}
+              onChange={(e) => setProxyUrlInput(e.target.value)}
+              disabled={probingProxy}
+            />
+          </label>
+          <label className="form-field">
+            <span className="form-label">Model Free Tier</span>
+            <select
+              className="form-input"
+              value={proxyModel}
+              onChange={(e) => setProxyModel(e.target.value as GeminiAskFreeModel)}
+              disabled={probingProxy}
+            >
+              {GEMINI_ASK_MODEL_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <label className="form-field">
+          <span className="form-label">
+            Khóa dự phòng RAM (tùy chọn khi Worker chưa cài secret · tự xóa khi khóa Vault)
+          </span>
+          <input
+            type="password"
+            className="form-input"
+            placeholder={
+              ramKeyActive
+                ? 'Đã có khóa tạm trong RAM (để trống nếu giữ nguyên)'
+                : 'Tùy chọn: AIza… (không bao giờ lưu ra đĩa)'
+            }
+            value={ramKeyDraft}
+            onChange={(e) => setRamKeyDraft(e.target.value)}
+            autoComplete="off"
+          />
+        </label>
+
+        <div className="selftest-button-row">
+          <button type="submit" className="selftest-action-btn" disabled={probingProxy}>
+            Lưu cấu hình Proxy
+          </button>
+          <button
+            type="button"
+            className="theme-toggle-btn"
+            onClick={() => void handleProbeProxy()}
+            disabled={probingProxy || !proxyUrlInput.trim()}
+          >
+            {probingProxy ? 'Đang kiểm tra…' : 'Kiểm tra kết nối (/health)'}
+          </button>
+          {ramKeyActive && (
+            <button
+              type="button"
+              className="journal-danger-outline-btn"
+              onClick={() => {
+                clearRamGeminiFallbackKey()
+                setProxyStatusMsg({ kind: 'ok', text: 'Đã xóa khóa dự phòng khỏi RAM.' })
+              }}
+            >
+              Xóa khóa RAM
+            </button>
+          )}
+        </div>
+
+        {proxyStatusMsg && (
+          <div
+            className={
+              proxyStatusMsg.kind === 'error'
+                ? 'vault-error-banner'
+                : 'vault-info-banner'
+            }
+            role={proxyStatusMsg.kind === 'error' ? 'alert' : 'status'}
+          >
+            {proxyStatusMsg.text}
+          </div>
+        )}
+      </form>
 
       {/* Assistant Trigger & Quick Shortcuts */}
       <form className="surface-subcard" onSubmit={(e) => void handleRunAssistant(e)} style={{ marginTop: '0.75rem' }}>

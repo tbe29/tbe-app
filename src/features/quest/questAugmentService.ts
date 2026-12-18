@@ -1,13 +1,19 @@
 /**
- * MyLife – Personal OS | TFT-Style 3-Augment Quest Picker Service (WS4+)
+ * MyLife – Personal OS | TFT-Style 3-Stage Augment Match Engine (v2)
  *
- * Cơ chế Chọn 3 Lõi Quest (Bạc / Vàng / Kim Cương) theo chủ đề:
- * - Chạy hoàn toàn trong RAM cục bộ (`0₫`, không tốn quota proposal/ngày khi mở hay Đổi lại).
- * - Mỗi ô có đúng 1 lượt Đổi lại (reroll) riêng biệt, không ảnh hưởng 2 ô còn lại.
+ * Cơ chế Chọn Lõi chuẩn TFT trong đời thực:
+ * - 1 Trận = 3 Giai đoạn tự do: Vòng 2-1 -> Vòng 3-2 -> Vòng 4-2.
+ * - Mỗi vòng tự quay có trọng số 1 bậc duy nhất (Bạc / Vàng / Kim Cương); cả 3 thẻ
+ *   và các lượt Đổi lại (reroll 1 lượt/ô trong RAM, 0₫) đều CÙNG 1 BẬC đó.
+ * - Hỗ trợ chọn hướng nhanh (Guided Drill-Down): ví dụ Học tập -> "Tiếng Nhật" -> 10 phút,
+ *   hoặc TFT -> lỗi/bài muốn luyện, hoặc Đời sống, hoặc Tổng hợp 3 nhánh.
  * - Khi người dùng bấm "Chọn lõi", hệ thống đi qua đúng luồng chuẩn:
  *   `stageQuestProposal()` -> `acceptQuestProposalRecord()`
- *   bảo toàn 100% CAS, Generation Guard, anti-farm XP (0 XP cho tới khi hoàn thành & xác minh),
- *   tạo Task liên kết trong cùng giao dịch nguyên tử và khóa tuyệt đối Finance/Journal.
+ *   bảo toàn 100% CAS, Generation Guard, tạo Task liên kết nguyên tử và khóa Finance/Journal.
+ * - Hoàn thành từng Lõi đi qua `completeQuestRecord()` để chấm xác minh & cộng EXP qua
+ *   XP Ledger (trần 350 XP/ngày & anti-farm); xong 3/3 Lõi mở Màn Tổng kết Trận.
+ * - `localStorage` (`mylife.augmentMatch.v1`) CHỈ lưu ID không nhạy cảm (`matchId`, `questId`,
+ *   `tier`, `stage`); mọi tiêu đề/tiêu chí/EXP thật luôn đọc từ Vault mã hóa.
  */
 
 import {
@@ -26,6 +32,7 @@ import type {
   StudyNote,
   TaskItem,
   TftMatchReview,
+  TftMistakeCategory,
   VaultMetadata,
 } from '../../types/models'
 import { listGoalsWithEnvelopeMeta } from '../goalService'
@@ -40,20 +47,49 @@ import {
   TFT_MISTAKE_OPTIONS,
 } from '../tft/tftService'
 import { acceptQuestProposalRecord } from './questApprovalService'
+import {
+  completeQuestRecord,
+  startQuestRecord,
+  type CompleteQuestResult,
+} from './questExecutionService'
 import { stageQuestProposal } from './questProposalService'
 
 export type QuestAugmentTier = 'silver' | 'gold' | 'prismatic'
 export type QuestAugmentTopic = 'study' | 'tft' | 'life' | 'mixed'
+export type AugmentStageNumber = 1 | 2 | 3
+export type AugmentStageCode = '2-1' | '3-2' | '4-2'
+export type LifeFocusKey = 'all' | 'goals' | 'tasks' | 'habits' | 'energy'
+
+export const AUGMENT_STAGE_CODES: readonly [AugmentStageCode, AugmentStageCode, AugmentStageCode] = [
+  '2-1',
+  '3-2',
+  '4-2',
+]
+
+export const AUGMENT_MATCH_STORAGE_KEY = 'mylife.augmentMatch.v1'
 
 export const QUEST_AUGMENT_TOPICS: ReadonlyArray<{
   readonly id: QuestAugmentTopic
   readonly label: string
   readonly shortLabel: string
 }> = [
-  { id: 'study', label: '📚 Hôm nay học gì?', shortLabel: 'Học tập' },
-  { id: 'tft', label: '♟️ Chiến thuật TFT', shortLabel: 'TFT' },
-  { id: 'life', label: '🌱 Đời sống & Nhịp độ', shortLabel: 'Đời sống' },
-  { id: 'mixed', label: '✦ Tổng hợp 3 nhánh', shortLabel: 'Tổng hợp' },
+  { id: 'mixed', label: '✦ Tổng hợp', shortLabel: 'Tổng hợp' },
+  { id: 'study', label: '📚 Học tập', shortLabel: 'Học tập' },
+  { id: 'tft', label: '♟️ TFT', shortLabel: 'TFT' },
+  { id: 'life', label: '🌱 Đời sống', shortLabel: 'Đời sống' },
+]
+
+export const STUDY_DURATION_OPTIONS = [10, 20, 35, 60] as const
+
+export const LIFE_FOCUS_OPTIONS: ReadonlyArray<{
+  readonly id: LifeFocusKey
+  readonly label: string
+}> = [
+  { id: 'all', label: 'Tổng hợp' },
+  { id: 'tasks', label: 'Công việc tồn' },
+  { id: 'goals', label: 'Mục tiêu' },
+  { id: 'habits', label: 'Thói quen' },
+  { id: 'energy', label: 'Nạp năng lượng' },
 ]
 
 export const QUEST_AUGMENT_TIER_META: Readonly<
@@ -61,6 +97,7 @@ export const QUEST_AUGMENT_TIER_META: Readonly<
     QuestAugmentTier,
     {
       readonly label: 'Lõi Bạc' | 'Lõi Vàng' | 'Lõi Kim Cương'
+      readonly shortLabel: 'Bạc' | 'Vàng' | 'Kim Cương'
       readonly difficulty: QuestDifficulty
       readonly badgeGlyph: string
       readonly estMinutes: number
@@ -69,22 +106,59 @@ export const QUEST_AUGMENT_TIER_META: Readonly<
 > = {
   silver: {
     label: 'Lõi Bạc',
+    shortLabel: 'Bạc',
     difficulty: 'easy',
     badgeGlyph: '◇',
     estMinutes: 20,
   },
   gold: {
     label: 'Lõi Vàng',
+    shortLabel: 'Vàng',
     difficulty: 'normal',
     badgeGlyph: '◈',
     estMinutes: 35,
   },
   prismatic: {
     label: 'Lõi Kim Cương',
+    shortLabel: 'Kim Cương',
     difficulty: 'hard',
     badgeGlyph: '✦',
     estMinutes: 60,
   },
+}
+
+/**
+ * Xác suất quay bậc Lõi theo từng vòng giống TFT (tổng mỗi vòng = 1.0):
+ * - 2-1: 45% Bạc · 40% Vàng · 15% Kim Cương
+ * - 3-2: 25% Bạc · 50% Vàng · 25% Kim Cương
+ * - 4-2: 15% Bạc · 45% Vàng · 40% Kim Cương
+ */
+export function rollTftAugmentTier(
+  stage: AugmentStageNumber,
+  randomRoll: number = Math.random()
+): QuestAugmentTier {
+  const r = Math.max(0, Math.min(0.999999, randomRoll))
+  if (stage === 1) {
+    if (r < 0.45) return 'silver'
+    if (r < 0.85) return 'gold'
+    return 'prismatic'
+  }
+  if (stage === 2) {
+    if (r < 0.25) return 'silver'
+    if (r < 0.75) return 'gold'
+    return 'prismatic'
+  }
+  if (r < 0.15) return 'silver'
+  if (r < 0.6) return 'gold'
+  return 'prismatic'
+}
+
+export interface AugmentRoundFocus {
+  readonly topic: QuestAugmentTopic
+  readonly studySubject?: string
+  readonly studyMinutes?: number
+  readonly tftMistake?: 'all' | TftMistakeCategory
+  readonly lifeFocus?: LifeFocusKey
 }
 
 export interface QuestAugmentCard {
@@ -114,6 +188,8 @@ export interface QuestAugmentSlot {
 export interface QuestAugmentBoard {
   readonly boardId: string
   readonly topic: QuestAugmentTopic
+  readonly roundTier?: QuestAugmentTier
+  readonly stageCode?: AugmentStageCode
   readonly generatedAt: string
   readonly slots: readonly [QuestAugmentSlot, QuestAugmentSlot, QuestAugmentSlot]
 }
@@ -124,6 +200,209 @@ export interface QuestAugmentVaultContext {
   readonly goals: readonly GoalItem[]
   readonly habits: readonly HabitItem[]
   readonly openTasks: readonly TaskItem[]
+}
+
+/** Trạng thái không nhạy cảm của 1 Trận 3 Lõi (chỉ chứa ID & bậc, không lưu văn bản cá nhân). */
+export interface PersistedAugmentMatchSlot {
+  readonly stage: AugmentStageNumber
+  readonly stageCode: AugmentStageCode
+  readonly tier: QuestAugmentTier
+  readonly questId: string | null
+}
+
+export interface PersistedAugmentMatchState {
+  readonly version: 1
+  readonly matchId: string
+  readonly matchNumber: number
+  readonly createdAt: string
+  readonly slots: readonly [
+    PersistedAugmentMatchSlot,
+    PersistedAugmentMatchSlot,
+    PersistedAugmentMatchSlot,
+  ]
+}
+
+export function createFreshAugmentMatchState(
+  matchNumber = 1,
+  rng: () => number = Math.random
+): PersistedAugmentMatchState {
+  const nowIso = new Date().toISOString()
+  return {
+    version: 1,
+    matchId: `match_${Date.now().toString(36)}_${Math.floor(rng() * 1e6).toString(36)}`,
+    matchNumber,
+    createdAt: nowIso,
+    slots: [
+      { stage: 1, stageCode: '2-1', tier: rollTftAugmentTier(1, rng()), questId: null },
+      { stage: 2, stageCode: '3-2', tier: rollTftAugmentTier(2, rng()), questId: null },
+      { stage: 3, stageCode: '4-2', tier: rollTftAugmentTier(3, rng()), questId: null },
+    ],
+  }
+}
+
+export function readPersistedAugmentMatch(): PersistedAugmentMatchState {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return createFreshAugmentMatchState(1)
+    }
+    const raw = window.localStorage.getItem(AUGMENT_MATCH_STORAGE_KEY)
+    if (!raw) return createFreshAugmentMatchState(1)
+    const parsed = JSON.parse(raw) as Partial<PersistedAugmentMatchState>
+    if (
+      parsed.version !== 1 ||
+      typeof parsed.matchId !== 'string' ||
+      !Array.isArray(parsed.slots) ||
+      parsed.slots.length !== 3
+    ) {
+      return createFreshAugmentMatchState(1)
+    }
+    const validTiers = new Set<QuestAugmentTier>(['silver', 'gold', 'prismatic'])
+    const slots = parsed.slots.map((s, idx) => ({
+      stage: (idx + 1) as AugmentStageNumber,
+      stageCode: AUGMENT_STAGE_CODES[idx],
+      tier: validTiers.has(s?.tier as QuestAugmentTier)
+        ? (s.tier as QuestAugmentTier)
+        : rollTftAugmentTier((idx + 1) as AugmentStageNumber),
+      questId: typeof s?.questId === 'string' && s.questId.trim() ? s.questId : null,
+    })) as [PersistedAugmentMatchSlot, PersistedAugmentMatchSlot, PersistedAugmentMatchSlot]
+    return {
+      version: 1,
+      matchId: parsed.matchId,
+      matchNumber:
+        typeof parsed.matchNumber === 'number' && parsed.matchNumber >= 1
+          ? Math.floor(parsed.matchNumber)
+          : 1,
+      createdAt:
+        typeof parsed.createdAt === 'string' && !Number.isNaN(Date.parse(parsed.createdAt))
+          ? parsed.createdAt
+          : new Date().toISOString(),
+      slots,
+    }
+  } catch {
+    return createFreshAugmentMatchState(1)
+  }
+}
+
+export function savePersistedAugmentMatch(state: PersistedAugmentMatchState): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(AUGMENT_MATCH_STORAGE_KEY, JSON.stringify(state))
+    }
+  } catch {
+    // Keep in-memory state if localStorage is restricted
+  }
+}
+
+export type ResolvedMatchSlotStatus = 'locked' | 'ready' | 'active' | 'completed'
+
+export interface ResolvedAugmentMatchSlot {
+  readonly stage: AugmentStageNumber
+  readonly stageCode: AugmentStageCode
+  readonly tier: QuestAugmentTier
+  readonly status: ResolvedMatchSlotStatus
+  readonly quest: Quest | null
+  readonly xpAwarded: number
+}
+
+export interface ResolvedAugmentMatch {
+  readonly matchId: string
+  readonly matchNumber: number
+  readonly slots: readonly [
+    ResolvedAugmentMatchSlot,
+    ResolvedAugmentMatchSlot,
+    ResolvedAugmentMatchSlot,
+  ]
+  readonly completedCount: number
+  readonly totalMatchXp: number
+  readonly isMatchCompleted: boolean
+  readonly nextReadyStage: AugmentStageNumber | null
+}
+
+/**
+ * Đối chiếu trạng thái Trận 3 Lõi với dữ liệu Quest & XP Ledger đã giải mã từ Vault.
+ * Nếu một `questId` không tồn tại trong Vault hiện tại (ví dụ đổi Vault/Restore), tự mở lại ô đó an toàn.
+ */
+export function resolveAugmentMatchState(params: {
+  persisted: PersistedAugmentMatchState
+  quests: readonly Quest[]
+  xpByQuestId: ReadonlyMap<string, number>
+}): ResolvedAugmentMatch {
+  const questById = new Map<string, Quest>()
+  for (const q of params.quests) {
+    questById.set(q.id, q)
+  }
+
+  const resolved: ResolvedAugmentMatchSlot[] = []
+  let previousCompleted = true
+  let completedCount = 0
+  let totalMatchXp = 0
+  let nextReadyStage: AugmentStageNumber | null = null
+
+  for (const slot of params.persisted.slots) {
+    const linkedQuest = slot.questId ? (questById.get(slot.questId) ?? null) : null
+    if (linkedQuest && linkedQuest.status === 'completed') {
+      const xpAwarded = params.xpByQuestId.get(linkedQuest.id) ?? linkedQuest.reward.xpReward
+      completedCount += 1
+      totalMatchXp += xpAwarded
+      resolved.push({
+        stage: slot.stage,
+        stageCode: slot.stageCode,
+        tier: slot.tier,
+        status: 'completed',
+        quest: linkedQuest,
+        xpAwarded,
+      })
+      previousCompleted = true
+    } else if (
+      linkedQuest &&
+      (linkedQuest.status === 'accepted' || linkedQuest.status === 'in_progress')
+    ) {
+      resolved.push({
+        stage: slot.stage,
+        stageCode: slot.stageCode,
+        tier: slot.tier,
+        status: 'active',
+        quest: linkedQuest,
+        xpAwarded: 0,
+      })
+      previousCompleted = false
+    } else if (previousCompleted) {
+      if (nextReadyStage === null) nextReadyStage = slot.stage
+      resolved.push({
+        stage: slot.stage,
+        stageCode: slot.stageCode,
+        tier: slot.tier,
+        status: 'ready',
+        quest: null,
+        xpAwarded: 0,
+      })
+      previousCompleted = false
+    } else {
+      resolved.push({
+        stage: slot.stage,
+        stageCode: slot.stageCode,
+        tier: slot.tier,
+        status: 'locked',
+        quest: null,
+        xpAwarded: 0,
+      })
+      previousCompleted = false
+    }
+  }
+
+  return {
+    matchId: params.persisted.matchId,
+    matchNumber: params.persisted.matchNumber,
+    slots: resolved as [
+      ResolvedAugmentMatchSlot,
+      ResolvedAugmentMatchSlot,
+      ResolvedAugmentMatchSlot,
+    ],
+    completedCount,
+    totalMatchXp,
+    isMatchCompleted: completedCount === 3,
+    nextReadyStage,
+  }
 }
 
 function clampText(value: string, minLen: number, maxLen: number, fallback: string): string {
@@ -191,327 +470,321 @@ interface AugmentBlueprint {
   readonly groundedTag?: string
 }
 
-function buildStudyPair(
+/** Sinh đúng 6 phương án (3 hiển thị + 3 dự phòng Đổi lại) cho Học tập cùng 1 bậc & đúng môn/thời lượng. */
+function buildStudyPoolForTier(
   tier: QuestAugmentTier,
-  context: QuestAugmentVaultContext
-): [AugmentBlueprint, AugmentBlueprint] {
+  context: QuestAugmentVaultContext,
+  focus?: AugmentRoundFocus
+): readonly AugmentBlueprint[] {
   const topNote = context.studyNotes[0]
   const secondNote = context.studyNotes[1]
-  const primarySubject = topNote?.subject?.trim() || 'Môn trọng tâm'
-  const secondarySubject = secondNote?.subject?.trim() || 'Kiến thức nền tảng'
-  const primaryTitle = topNote?.title?.trim() || 'nội dung vừa học'
+  const chosenSubject =
+    focus?.studySubject?.trim() || topNote?.subject?.trim() || 'Môn trọng tâm'
+  const secondarySubject =
+    focus?.studySubject?.trim() || secondNote?.subject?.trim() || chosenSubject
+  const customMin =
+    focus?.studyMinutes && focus.studyMinutes >= 10 && focus.studyMinutes <= 120
+      ? Math.round(focus.studyMinutes)
+      : QUEST_AUGMENT_TIER_META[tier].estMinutes
+  const tierLabel = QUEST_AUGMENT_TIER_META[tier].shortLabel
+  const intensityWord =
+    tier === 'silver' ? 'Nhịp khởi động' : tier === 'gold' ? 'Tập trung sâu' : 'Thử thách chuyên sâu'
 
-  if (tier === 'silver') {
-    return [
-      {
-        variantKey: 'study_s1',
-        category: 'study',
-        estMinutes: 20,
-        groundedTag: primarySubject,
-        title: `Khởi động 20p: Ôn nhanh ${primarySubject}`,
-        description: `Đọc lại ghi chú "${primaryTitle}" (${primarySubject}) trong 20 phút và rút gọn thành 3 gạch đầu dòng cốt lõi.`,
-        acceptanceCriteria: [
-          `Tập trung 20 phút ôn lại trọng tâm ${primarySubject}`,
-          'Ghi ra 3 ý chính bằng lời của bạn vào Ghi chú học tập',
-        ],
-        reason: `Nhịp khởi động nhẹ nhàng giúp duy trì đà học ${primarySubject} mà không gây quá tải.`,
-      },
-      {
-        variantKey: 'study_s2',
-        category: 'study',
-        estMinutes: 15,
-        groundedTag: secondarySubject,
-        title: `Tự kiểm tra 5 câu hỏi nhanh ${secondarySubject}`,
-        description: `Đóng tài liệu và tự viết câu trả lời cho 5 câu hỏi ngắn về ${secondarySubject} trong 15 phút để kiểm tra trí nhớ chủ động.`,
-        acceptanceCriteria: [
-          `Tự đặt và trả lời ít nhất 5 câu hỏi trọng tâm môn ${secondarySubject}`,
-          'Đánh dấu lại phần trả lời còn ngập ngừng để ôn tiếp',
-        ],
-        reason: 'Ôn tập chủ động (active recall) ngắn 15 phút cho hiệu quả ghi nhớ cao.',
-      },
-    ]
-  }
-
-  if (tier === 'gold') {
-    return [
-      {
-        variantKey: 'study_g1',
-        category: 'study',
-        estMinutes: 35,
-        groundedTag: primarySubject,
-        title: `Phiên học sâu 35p: Làm chủ ${primarySubject}`,
-        description: `Học tập trung 35 phút không xao nhãng về "${primaryTitle}", giải thích lại khái niệm khó nhất và làm ít nhất 2 ví dụ áp dụng.`,
-        acceptanceCriteria: [
-          `Hoàn thành trọn 35 phút tập trung môn ${primarySubject}`,
-          'Hoàn thiện ít nhất 2 bài tập hoặc ví dụ áp dụng cụ thể',
-          'Cập nhật bản tóm tắt vào Ghi chú học tập',
-        ],
-        reason: `Củng cố vững phần kiến thức ${primarySubject} với độ khó vừa và tiêu chí rõ ràng.`,
-      },
-      {
-        variantKey: 'study_g2',
-        category: 'study',
-        estMinutes: 40,
-        groundedTag: secondarySubject,
-        title: `Hệ thống hóa sơ đồ kiến thức ${secondarySubject}`,
-        description: `Liên kết các khái niệm rời rạc trong ${secondarySubject} thành một bản tóm tắt có cấu trúc trong 40 phút.`,
-        acceptanceCriteria: [
-          `Tổng hợp tối thiểu 1 khung mục lục/sơ đồ kiến thức cho ${secondarySubject}`,
-          'Ghi rõ 2 điểm dễ nhầm lẫn cần chú ý khi làm bài',
-        ],
-        reason: 'Chuyển kiến thức rời rạc thành cấu trúc logic giúp học nhanh hơn ở các buổi sau.',
-      },
-    ]
-  }
-
-  // Prismatic (Hard)
   return [
     {
-      variantKey: 'study_p1',
+      variantKey: `study_${tier}_1`,
       category: 'study',
-      estMinutes: 60,
-      groundedTag: primarySubject,
-      title: `Chinh phục chuyên sâu 60p: ${primarySubject}`,
-      description: `Thực hiện 1 phiên Deep Work 60 phút cho ${primarySubject}, giải trọn vẹn 1 bộ bài tập khó hoặc hoàn thành 1 chuyên đề lớn kèm phản tư lỗi sai.`,
+      estMinutes: customMin,
+      groundedTag: chosenSubject,
+      title: `Học ${chosenSubject} ${customMin}p: Tóm tắt ý cốt lõi`,
+      description: `${intensityWord} môn ${chosenSubject} trong ${customMin} phút và đúc kết lại ít nhất 3 điểm trọng tâm bằng lời của bạn.`,
       acceptanceCriteria: [
-        `Duy trì 60 phút học sâu không gián đoạn cho ${primarySubject}`,
-        'Hoàn thành trọn 1 bộ bài tập nâng cao hoặc 1 chuyên đề lớn',
-        'Ghi lại phân tích lỗi sai và cách khắc phục vào Ghi chú học tập',
+        `Tập trung trọn vẹn ${customMin} phút cho ${chosenSubject} không xao nhãng`,
+        `Ghi ít nhất 3 ý cốt lõi môn ${chosenSubject} vào Ghi chú học tập`,
       ],
-      reason: `Thử thách cao giúp tạo bước nhảy vọt kỹ năng Học tập (${primarySubject}).`,
+      reason: `Lõi ${tierLabel} Học tập thiết kế đúng theo môn ${chosenSubject} (${customMin}p).`,
     },
     {
-      variantKey: 'study_p2',
+      variantKey: `study_${tier}_2`,
       category: 'study',
-      estMinutes: 55,
-      groundedTag: primarySubject,
-      title: `Mô phỏng thi thực chiến 55p (${primarySubject})`,
-      description: `Bấm giờ làm thử 1 đề/nhiệm vụ mô phỏng đúng điều kiện thật trong 55 phút, sau đó chấm lỗi nghiêm túc và lập danh sách lỗ hổng.`,
+      estMinutes: customMin,
+      groundedTag: chosenSubject,
+      title: `Thực hành ${chosenSubject} ${customMin}p: Tự kiểm tra chủ động`,
+      description: `Dành ${customMin} phút làm bài tập hoặc tự đặt câu hỏi active recall về ${chosenSubject}, đánh dấu chỗ còn ngập ngừng.`,
       acceptanceCriteria: [
-        'Bấm giờ làm trọn bài mô phỏng không tra đáp án giữa chừng',
-        'Tự chấm điểm và liệt kê tối thiểu 3 lỗi cốt lõi cần vá',
-        'Lưu ghi chú tổng kết vào Ghi chú học tập',
+        `Hoàn thành trọn ${customMin} phút luyện tập chủ động ${chosenSubject}`,
+        'Đánh dấu lại ít nhất 2 điểm cần ôn lại vào ghi chú',
       ],
-      reason: 'Thực chiến bấm giờ giúp lộ rõ lỗ hổng thật và tăng độ vững tâm lý.',
+      reason: `Active recall trong ${customMin}p giúp ghi nhớ ${chosenSubject} sâu gấp đôi đọc lướt.`,
+    },
+    {
+      variantKey: `study_${tier}_3`,
+      category: 'study',
+      estMinutes: customMin,
+      groundedTag: secondarySubject,
+      title: `Luyện sâu ${secondarySubject} ${customMin}p: Vá lỗ hổng khó`,
+      description: `Chọn đúng 1 phần kiến thức khó nhất của ${secondarySubject}, xử lý dứt điểm trong ${customMin} phút kèm ví dụ minh họa.`,
+      acceptanceCriteria: [
+        `Giải quyết rõ 1 chủ đề khó trong ${secondarySubject} (${customMin}p)`,
+        'Viết lại 1 ví dụ minh họa chuẩn chỉnh bằng lời của bạn',
+        ...(tier === 'prismatic' ? ['Kiểm tra lại toàn bộ không nhìn tài liệu'] : []),
+      ],
+      reason: `Đánh thẳng vào phần khó của ${secondarySubject} tạo tiến bộ rõ rệt nhất.`,
+    },
+    {
+      variantKey: `study_${tier}_4`,
+      category: 'study',
+      estMinutes: customMin,
+      groundedTag: chosenSubject,
+      title: `Flashcard & Ghi nhớ ${chosenSubject} (${customMin}p)`,
+      description: `Ôn tập nhanh từ vựng, công thức hoặc khái niệm then chốt của ${chosenSubject} trong ${customMin} phút liên tục.`,
+      acceptanceCriteria: [
+        `Ôn qua ít nhất 10 mục kiến thức/từ khóa môn ${chosenSubject}`,
+        'Tự nhắc lại không nhìn tài liệu các mục hay quên nhất',
+      ],
+      reason: `Ôn ngắn lặp lại ngắt quãng giúp giữ vững phong độ ${chosenSubject} mỗi ngày.`,
+    },
+    {
+      variantKey: `study_${tier}_5`,
+      category: 'study',
+      estMinutes: customMin,
+      groundedTag: chosenSubject,
+      title: `Sơ đồ hóa ${chosenSubject} trong ${customMin}p`,
+      description: `Hệ thống lại toàn bộ chương/bài đang học của ${chosenSubject} thành khung logic rõ ràng trong ${customMin} phút.`,
+      acceptanceCriteria: [
+        `Lập khung tóm tắt có cấu trúc cho phần đang học của ${chosenSubject}`,
+        'Ghi chú 1 câu hỏi mở cần tìm hiểu ở phiên tiếp theo',
+      ],
+      reason: 'Biến kiến thức rời rạc thành hệ thống mạch lạc dễ tra cứu.',
+    },
+    {
+      variantKey: `study_${tier}_6`,
+      category: 'study',
+      estMinutes: customMin,
+      groundedTag: chosenSubject,
+      title: `Phiên tập trung ${customMin}p: Giải đề / Ứng dụng ${chosenSubject}`,
+      description: `Bấm giờ ${customMin} phút giải bài tập thực chiến cho ${chosenSubject}, tự chấm và rút ra quy tắc tránh sai lặp lại.`,
+      acceptanceCriteria: [
+        `Bấm giờ làm trọn ${customMin} phút không kiểm tra đáp án giữa chừng`,
+        'Tổng kết ít nhất 1 lỗi cần tránh vào Ghi chú học tập',
+      ],
+      reason: `Áp dụng thực chiến ${chosenSubject} giúp kiểm chứng năng lực thật.`,
     },
   ]
 }
 
-function buildTftPair(
+/** Sinh đúng 6 phương án TFT cùng 1 bậc dựa trên lỗi hay gặp hoặc mục tiêu luyện đã chọn. */
+function buildTftPoolForTier(
   tier: QuestAugmentTier,
-  context: QuestAugmentVaultContext
-): [AugmentBlueprint, AugmentBlueprint] {
+  context: QuestAugmentVaultContext,
+  focus?: AugmentRoundFocus
+): readonly AugmentBlueprint[] {
   const stats = computeTftPracticeStats(context.tftMatches)
-  const topMistake = stats.topMistakes[0]
-    ? getTftMistakeOption(stats.topMistakes[0].category)
-    : TFT_MISTAKE_OPTIONS[0]
-  const secondMistake = stats.topMistakes[1]
-    ? getTftMistakeOption(stats.topMistakes[1].category)
-    : TFT_MISTAKE_OPTIONS[1]
+  const chosenMistake =
+    focus?.tftMistake && focus.tftMistake !== 'all'
+      ? getTftMistakeOption(focus.tftMistake)
+      : stats.topMistakes[0]
+        ? getTftMistakeOption(stats.topMistakes[0].category)
+        : TFT_MISTAKE_OPTIONS[0]
+  const altMistake =
+    TFT_MISTAKE_OPTIONS.find((m) => m.id !== chosenMistake.id) ?? TFT_MISTAKE_OPTIONS[1]
+  const thirdMistake =
+    TFT_MISTAKE_OPTIONS.find((m) => m.id !== chosenMistake.id && m.id !== altMistake.id) ??
+    TFT_MISTAKE_OPTIONS[2]
   const recentComp = context.tftMatches[0]?.compPlayed || 'bài khung chủ lực'
+  const mins = QUEST_AUGMENT_TIER_META[tier].estMinutes
+  const matchTarget = tier === 'prismatic' ? '2 trận' : '1 trận'
 
-  if (tier === 'silver') {
-    return [
-      {
-        variantKey: 'tft_s1',
-        category: 'tft',
-        estMinutes: 20,
-        groundedTag: topMistake.label,
-        title: `Soi lỗi nhanh 20p: ${topMistake.label}`,
-        description: `Ôn lại nguyên tắc xử lý "${topMistake.label}" (${topMistake.drillHint}) và đặt 1 checklist ngắn trước khi vào hàng chờ.`,
-        acceptanceCriteria: [
-          `Ghi ra 3 nguyên tắc áp dụng ngay cho lỗi ${topMistake.label}`,
-          'Kiểm tra checklist trước vòng đánh tiếp theo',
-        ],
-        reason:
-          stats.totalMatches > 0
-            ? `Nhắm thẳng lỗi lặp lại nhiều nhất (${stats.topMistakes[0]?.count ?? 1}/${stats.totalMatches} trận).`
-            : 'Khởi động tư duy kỷ luật TFT chỉ với 20 phút chuẩn bị.',
-      },
-      {
-        variantKey: 'tft_s2',
-        category: 'tft',
-        estMinutes: 20,
-        groundedTag: 'Scouting',
-        title: 'Phiên đọc Meta & 2 bài khung dự phòng (20p)',
-        description: `Xem lại điều kiện kích hoạt đồ & lõi của ${recentComp} cùng 1 bài xoay dự phòng để không bị kẹt bài trong lobby.`,
-        acceptanceCriteria: [
-          `Ghi chú điều kiện mở bài và đồ cốt lõi cho ${recentComp}`,
-          'Chọn sẵn 1 bài xoay dự phòng khi bị tranh tướng',
-        ],
-        reason: 'Chuẩn bị sẵn bài xoay giúp giảm tỷ lệ Out Top 4 khi không ra tướng.',
-      },
-    ]
-  }
-
-  if (tier === 'gold') {
-    return [
-      {
-        variantKey: 'tft_g1',
-        category: 'tft',
-        estMinutes: 35,
-        groundedTag: topMistake.label,
-        title: `1 trận TFT kỷ luật: Khắc phục ${topMistake.label}`,
-        description: `Chơi 1 trận tập trung sửa duy nhất lỗi "${topMistake.label}" (${topMistake.drillHint}) và ghi log đầy đủ ngay sau trận.`,
-        acceptanceCriteria: [
-          `Tuân thủ kỷ luật ${topMistake.drillHint.slice(0, 100)} suốt cả trận`,
-          'Ghi hạng trận, đội hình và 1 bài học vào mục Luyện tập TFT',
-        ],
-        reason: 'Luyện 1 mục tiêu cụ thể mỗi trận giúp hình thành phản xạ tốt hơn cày số lượng.',
-      },
-      {
-        variantKey: 'tft_g2',
-        category: 'tft',
-        estMinutes: 40,
-        groundedTag: secondMistake.label,
-        title: `1 trận luyện chuyển bài & ${secondMistake.label}`,
-        description: `Chơi 1 trận chủ động giữ máu Stage 2–3 và thực hiện chuẩn "${secondMistake.label}" ở Stage 4, sau đó tự đánh giá lại.`,
-        acceptanceCriteria: [
-          `Áp dụng đúng nguyên tắc ${secondMistake.drillHint.slice(0, 100)}`,
-          'Lưu nhật ký phân tích trận vào Luyện tập TFT ngay sau khi kết thúc',
-        ],
-        reason: 'Cải thiện giai đoạn giữa trận là đòn bẩy lớn nhất để tăng tỷ lệ Top 4.',
-      },
-    ]
-  }
-
-  // Prismatic (Hard)
   return [
     {
-      variantKey: 'tft_p1',
+      variantKey: `tft_${tier}_1`,
       category: 'tft',
-      estMinutes: 70,
-      groundedTag: topMistake.label,
-      title: `Chuỗi 2 trận thực chiến + Review sâu (${topMistake.label})`,
-      description: `Thi đấu 2 trận liên tiếp giữ vững kỷ luật "${topMistake.label}", nghỉ 5 phút giữa 2 trận để ghi lại bước ngoặt và rút bài học tổng thể.`,
+      estMinutes: mins,
+      groundedTag: chosenMistake.label,
+      title: `${matchTarget} TFT kỷ luật: Sửa lỗi ${chosenMistake.label}`,
+      description: `Tập trung khắc phục "${chosenMistake.label}" (${chosenMistake.drillHint}) trong ${matchTarget} và lưu log phân tích sau trận.`,
       acceptanceCriteria: [
-        'Hoàn thành 2 trận tập trung áp dụng đúng bài tập chiến thuật',
-        'Ghi đủ 2 bản ghi chi tiết vào mục Luyện tập TFT',
-        'Rút ra 1 quy tắc vàng giữ lại cho các phiên leo rank sau',
+        `Áp dụng chuẩn nguyên tắc ${chosenMistake.drillHint.slice(0, 95)}`,
+        'Ghi hạng trận, đội hình & 1 bài học vào Luyện tập TFT',
       ],
-      reason: 'Thử thách cường độ cao giúp kiểm chứng sự ổn định qua nhiều lobby khác nhau.',
+      reason: `Nhắm thẳng lỗi trọng tâm "${chosenMistake.label}" để kéo tỷ lệ Top 4.`,
     },
     {
-      variantKey: 'tft_p2',
+      variantKey: `tft_${tier}_2`,
       category: 'tft',
-      estMinutes: 60,
-      groundedTag: 'VOD & Pivot',
-      title: 'Phiên phân tích Stage 4 + 1 trận xoay bài linh hoạt (60p)',
-      description: `Dành 20 phút soi lại quyết định roll/xếp bài ở Stage 4 rồi áp dụng ngay vào 1 trận đánh linh hoạt theo đồ ra sớm.`,
+      estMinutes: mins,
+      groundedTag: altMistake.label,
+      title: `Bài tập chiến thuật TFT: ${altMistake.label}`,
+      description: `Thực hành ${matchTarget} hoặc phân tích VOD chú trọng "${altMistake.label}" (${altMistake.drillHint}).`,
       acceptanceCriteria: [
-        'Phân tích ít nhất 2 quyết định kinh tế/xếp bài quan trọng ở Stage 4',
-        'Chơi 1 trận linh hoạt không ép cứng đội hình từ đầu',
-        'Ghi log kết quả & bài học vào mục Luyện tập TFT',
+        `Thực hành trọn vẹn kỷ luật ${altMistake.drillHint.slice(0, 95)}`,
+        'Rút ra 1 điểm cần giữ vững ở phiên leo rank tới',
       ],
-      reason: 'Kỹ năng đánh linh hoạt (Flex) là nền tảng để leo bậc cao bền vững.',
+      reason: 'Mở rộng kỹ năng toàn diện qua từng vòng Stage 2–4.',
+    },
+    {
+      variantKey: `tft_${tier}_3`,
+      category: 'tft',
+      estMinutes: mins,
+      groundedTag: 'Flex & Pivot',
+      title: `Luyện đánh Flex & Pivot theo đồ sớm (${matchTarget})`,
+      description: `Không ép cứng ${recentComp}; chơi linh hoạt theo mảnh đồ & lõi Stage 2-1, chuẩn bị sẵn 1 bài xoay dự phòng.`,
+      acceptanceCriteria: [
+        'Slam ít nhất 1 trang bị giữ máu sớm trước Stage 2-5',
+        'Ghi log quyết định xoay bài vào Luyện tập TFT sau trận',
+        ...(tier === 'prismatic' ? ['Đạt mục tiêu Top 4 hoặc phân tích rõ bước ngoặt Stage 4'] : []),
+      ],
+      reason: 'Đánh Flex giảm rủi ro bị tranh bài và tăng sự ổn định dài hạn.',
+    },
+    {
+      variantKey: `tft_${tier}_4`,
+      category: 'tft',
+      estMinutes: mins,
+      groundedTag: thirdMistake.label,
+      title: `Khắc phục ${thirdMistake.label} trong ${matchTarget} TFT`,
+      description: `Đặt mục tiêu duy nhất là kiểm soát tốt "${thirdMistake.label}" (${thirdMistake.drillHint}) xuyên suốt trận đấu.`,
+      acceptanceCriteria: [
+        `Tuân thủ kỷ luật ${thirdMistake.drillHint.slice(0, 95)}`,
+        'Chấm điểm lại quyết định quan trọng nhất ở Stage 4',
+      ],
+      reason: 'Tập trung 1 lỗi mỗi phiên tạo cải thiện rõ rệt hơn chơi theo quán tính.',
+    },
+    {
+      variantKey: `tft_${tier}_5`,
+      category: 'tft',
+      estMinutes: mins,
+      groundedTag: 'Scouting',
+      title: `Kỷ luật Scout Lobby mỗi Stage (${matchTarget})`,
+      description: `Chủ động check bàn đối thủ ở 2-1, 3-2, 4-1 và các vòng top 4 để xếp bài né khống chế và tránh tranh tướng.`,
+      acceptanceCriteria: [
+        'Thực hiện check nhà tối thiểu 2 lần mỗi Stage lớn',
+        'Ghi chú lại 1 pha xếp bài thắng giao tranh quan trọng',
+      ],
+      reason: 'Scouting đều tay cứu rất nhiều máu ở mid-game và late-game.',
+    },
+    {
+      variantKey: `tft_${tier}_6`,
+      category: 'tft',
+      estMinutes: mins,
+      groundedTag: recentComp,
+      title: `Tối ưu khung bài ${recentComp} & Tempo cấp độ`,
+      description: `Ôn điều kiện mở bài, mốc roll Lv.7/8 và cách giữ máu bằng tướng tạm trước khi hoàn thiện ${recentComp}.`,
+      acceptanceCriteria: [
+        `Nắm rõ 2 tướng giữ đồ tạm và mốc roll chuẩn của ${recentComp}`,
+        'Lưu ghi nhận kết quả thực chiến vào Luyện tập TFT',
+      ],
+      reason: 'Hiểu sâu 1 khung bài tủ giúp ra quyết định nhanh trong 30 giây.',
     },
   ]
 }
 
-function buildLifePair(
+/** Sinh đúng 6 phương án Đời sống cùng 1 bậc dựa trên mục tiêu/công việc/thói quen. */
+function buildLifePoolForTier(
   tier: QuestAugmentTier,
-  context: QuestAugmentVaultContext
-): [AugmentBlueprint, AugmentBlueprint] {
+  context: QuestAugmentVaultContext,
+  focus?: AugmentRoundFocus
+): readonly AugmentBlueprint[] {
   const topGoal = context.goals.find(
     (g) => g.milestones.length === 0 || g.milestones.some((m) => !m.completed)
   )
   const topTask = context.openTasks[0]
+  const topHabit = context.habits[0]
   const goalTitle = topGoal?.title?.trim() || 'Mục tiêu cá nhân'
-  const taskTitle = topTask?.title?.trim() || 'việc tồn đọng quan trọng nhất'
+  const taskTitle = topTask?.title?.trim() || 'việc tồn quan trọng nhất'
+  const habitTitle = topHabit?.title?.trim() || 'thói quen cốt lõi hôm nay'
+  const mins = QUEST_AUGMENT_TIER_META[tier].estMinutes
 
-  if (tier === 'silver') {
-    return [
-      {
-        variantKey: 'life_s1',
-        category: 'life',
-        estMinutes: 15,
-        groundedTag: topTask ? 'Công việc' : 'Gọn gàng',
-        title: `Dọn nhanh 15p: Xử lý "${taskTitle.slice(0, 48)}"`,
-        description: `Dành đúng 15 phút xử lý dứt điểm hoặc khởi động bước đầu tiên cho "${taskTitle}" để giải tỏa áp lực đầu óc.`,
-        acceptanceCriteria: [
-          'Bắt đầu ngay và hoàn thành 15 phút hành động liên tục',
-          'Đánh dấu xong hoặc cập nhật bước tiếp theo trong Công việc',
-        ],
-        reason: 'Vượt qua sức ỳ bằng một hành động ngắn 15 phút có thể làm ngay.',
-      },
-      {
-        variantKey: 'life_s2',
-        category: 'life',
-        estMinutes: 20,
-        groundedTag: 'Sức khỏe & Nhịp độ',
-        title: 'Nạp năng lượng 20p: Vận động nhẹ & dọn góc làm việc',
-        description: 'Rời màn hình 20 phút để giãn cơ/đi bộ nhẹ và sắp xếp lại bàn học cho gọn gàng, sạch sẽ trước phiên tiếp theo.',
-        acceptanceCriteria: [
-          'Hoàn thành ít nhất 10 phút vận động hoặc giãn cơ nhẹ',
-          'Sắp xếp gọn gàng bàn làm việc / góc học tập',
-        ],
-        reason: 'Không gian gọn và cơ thể tỉnh táo giúp tăng chất lượng mọi phiên tập trung.',
-      },
-    ]
-  }
-
-  if (tier === 'gold') {
-    return [
-      {
-        variantKey: 'life_g1',
-        category: 'life',
-        estMinutes: 35,
-        groundedTag: goalTitle,
-        title: `Đẩy tiến độ 35p cho mục tiêu: ${goalTitle.slice(0, 48)}`,
-        description: `Tập trung 35 phút hoàn thành 1 cột mốc cụ thể hoặc bước chuyển biến rõ rệt hướng tới mục tiêu "${goalTitle}".`,
-        acceptanceCriteria: [
-          `Dành trọn 35 phút thực hiện công việc trực tiếp cho "${goalTitle.slice(0, 60)}"`,
-          'Cập nhật tiến độ cột mốc trong mục Mục tiêu',
-        ],
-        reason: 'Biến mục tiêu dài hạn thành tiến độ đo đếm được ngay hôm nay.',
-      },
-      {
-        variantKey: 'life_g2',
-        category: 'life',
-        estMinutes: 30,
-        groundedTag: 'Tổ chức tuần',
-        title: 'Chốt lại ưu tiên 3 ngày tới & xử lý 2 việc tồn (30p)',
-        description: 'Rà soát danh sách Công việc và Thói quen, loại bỏ việc không cần thiết và xử lý xong ít nhất 2 việc nhỏ đang treo.',
-        acceptanceCriteria: [
-          'Rà soát và đặt ngày hạn rõ cho tối đa 3 việc ưu tiên nhất',
-          'Hoàn thành ít nhất 2 việc tồn đọng nhỏ ngay trong phiên',
-        ],
-        reason: 'Giữ danh sách việc gọn gàng giúp giảm quá tải nhận thức cả tuần.',
-      },
-    ]
-  }
-
-  // Prismatic (Hard)
-  return [
+  const all: AugmentBlueprint[] = [
     {
-      variantKey: 'life_p1',
+      variantKey: `life_${tier}_tasks`,
       category: 'life',
-      estMinutes: 60,
-      groundedTag: goalTitle,
-      title: `Phiên đột phá 60p: Hoàn thành cột mốc lớn (${goalTitle.slice(0, 42)})`,
-      description: `Dành trọn 1 giờ tập trung cao độ xử lý phần việc khó nhất của "${goalTitle}" và đóng gói thành quả rõ ràng.`,
+      estMinutes: mins,
+      groundedTag: 'Công việc',
+      title: `Xử lý dứt điểm: ${taskTitle.slice(0, 52)}`,
+      description: `Tập trung ${mins} phút xử lý gọn "${taskTitle}" (hoặc hoàn thiện bước lớn nhất) để giải phóng đầu óc.`,
       acceptanceCriteria: [
-        'Tập trung 60 phút hoàn thành phần việc cốt lõi nhất của mục tiêu',
-        'Đánh dấu hoàn thành cột mốc hoặc tạo ra sản phẩm/kết quả đo được',
-        'Ghi ngắn 1 điều cần giữ vững cho chặng tiếp theo',
+        `Hành động liên tục cho "${taskTitle.slice(0, 60)}" trong ${mins} phút`,
+        'Đánh dấu hoàn thành hoặc cập nhật tiến độ trong Công việc',
       ],
-      reason: 'Một phiên 60 phút đúng trọng tâm tạo động lực mạnh cho cả tuần.',
+      reason: 'Dọn dẹp việc treo lớn nhất giảm ngay áp lực tinh thần.',
     },
     {
-      variantKey: 'life_p2',
+      variantKey: `life_${tier}_goals`,
       category: 'life',
-      estMinutes: 50,
-      groundedTag: 'Kỷ luật toàn diện',
-      title: 'Ngày kỷ luật toàn diện: Hoàn tất 100% thói quen & 2 việc chính',
-      description: 'Hoàn thành trọn vẹn toàn bộ thói quen theo lịch hôm nay cùng ít nhất 2 công việc ưu tiên trước khi kết thúc ngày.',
+      estMinutes: mins,
+      groundedTag: goalTitle,
+      title: `Đẩy tiến độ Mục tiêu: ${goalTitle.slice(0, 50)}`,
+      description: `Dành ${mins} phút tạo chuyển biến đo đếm được cho mục tiêu "${goalTitle}" và cập nhật cột mốc.`,
       acceptanceCriteria: [
-        'Đánh dấu hoàn thành đầy đủ thói quen theo lịch hôm nay',
-        'Hoàn thành ít nhất 2 công việc ưu tiên trong danh sách',
-        'Dành 5 phút tổng kết lại nhịp độ cuối ngày',
+        `Tập trung trọn ${mins} phút vào hành động trực tiếp cho "${goalTitle.slice(0, 55)}"`,
+        'Cập nhật tiến độ cột mốc trong mục Mục tiêu',
       ],
-      reason: 'Thử thách toàn diện giúp củng cố sự đồng bộ giữa Thói quen và Công việc.',
+      reason: 'Tiến mỗi ngày một bước chắc chắn cho mục tiêu dài hạn.',
+    },
+    {
+      variantKey: `life_${tier}_habits`,
+      category: 'life',
+      estMinutes: mins,
+      groundedTag: 'Thói quen',
+      title: `Giữ chuỗi kỷ luật: ${habitTitle.slice(0, 50)}`,
+      description: `Hoàn tất trọn vẹn "${habitTitle}" cùng nhịp thói quen trong ngày để bảo vệ chuỗi liên tiếp của bạn.`,
+      acceptanceCriteria: [
+        `Thực hiện đầy đủ "${habitTitle.slice(0, 60)}" đúng chuẩn`,
+        'Đánh dấu hoàn thành trên Trang chủ / Thói quen',
+      ],
+      reason: 'Chuỗi thói quen bền bỉ tạo nền tảng ổn định cho mọi lĩnh vực khác.',
+    },
+    {
+      variantKey: `life_${tier}_energy`,
+      category: 'life',
+      estMinutes: Math.min(mins, 30),
+      groundedTag: 'Nạp năng lượng',
+      title: 'Tái tạo năng lượng: Vận động nhẹ & dọn góc làm việc',
+      description: 'Rời màn hình để giãn cơ/đi bộ nhẹ, uống đủ nước và sắp xếp lại góc học tập gọn gàng, sạch sẽ.',
+      acceptanceCriteria: [
+        'Hoàn thành ít nhất 10 phút vận động hoặc giãn cơ nhẹ',
+        'Dọn gọn bàn học / không gian làm việc trước phiên tiếp theo',
+      ],
+      reason: 'Cơ thể tỉnh táo & không gian gọn gàng nhân đôi hiệu suất tập trung.',
+    },
+    {
+      variantKey: `life_${tier}_plan`,
+      category: 'life',
+      estMinutes: Math.min(mins, 30),
+      groundedTag: 'Tổ chức',
+      title: 'Sắp xếp lại ưu tiên 3 ngày tới & dọn 2 việc nhỏ',
+      description: 'Rà soát danh sách Công việc, chọn tối đa 3 ưu tiên chính và xử lý ngay 2 đầu việc nhỏ dưới 10 phút.',
+      acceptanceCriteria: [
+        'Chốt tối đa 3 việc ưu tiên nhất cho vài ngày tới',
+        'Hoàn thành dứt điểm ít nhất 2 việc nhỏ đang tồn',
+      ],
+      reason: 'Giữ backlog sạch giúp ra quyết định nhanh mỗi buổi sáng.',
+    },
+    {
+      variantKey: `life_${tier}_deep`,
+      category: 'life',
+      estMinutes: mins,
+      groundedTag: 'Kỷ luật',
+      title: `Phiên không xao nhãng ${mins}p: Tắt thông báo & hoàn tất việc chính`,
+      description: `Bật Không làm phiền ${mins} phút, tập trung hoàn thành 1 nhiệm vụ đời sống hoặc cá nhân quan trọng nhất.`,
+      acceptanceCriteria: [
+        `Giữ trọn ${mins} phút không lướt mạng xã hội hay chuyển tab thừa`,
+        'Ghi nhận kết quả hoàn thành rõ ràng sau phiên',
+      ],
+      reason: 'Rèn cơ bắp tập trung sâu áp dụng tốt cho cả Học tập lẫn TFT.',
     },
   ]
+
+  // Đẩy mục tiêu focus người dùng chọn lên đầu danh sách
+  const key = focus?.lifeFocus
+  if (key && key !== 'all') {
+    const idx = all.findIndex((item) => item.variantKey.endsWith(`_${key}`))
+    if (idx > 0) {
+      const [picked] = all.splice(idx, 1)
+      all.unshift(picked)
+    }
+  }
+  return all
 }
 
 function materializeAugmentCard(params: {
@@ -553,7 +826,7 @@ function materializeAugmentCard(params: {
     category: params.blueprint.category,
   })
   const optionId = `aug_${sha256HexSync(
-    `mylife:augment:v1:${params.dateKey}:${params.boardNonce}:${params.tier}:${params.blueprint.variantKey}:${cleanTitle}`
+    `mylife:augment:v2:${params.dateKey}:${params.boardNonce}:${params.tier}:${params.blueprint.variantKey}:${cleanTitle}`
   ).slice(0, 24)}`
 
   return {
@@ -573,8 +846,92 @@ function materializeAugmentCard(params: {
 }
 
 /**
- * Tạo bảng 3 Lõi Quest (Bạc / Vàng / Kim Cương) hoàn toàn trong RAM (`0₫`, không ghi DB).
- * Mỗi ô có sẵn 1 phương án dự phòng khác biệt để người dùng bấm "Đổi lại" đúng 1 lần/ô.
+ * Tạo 1 vòng Chọn 3 Lõi chuẩn TFT: CẢ 3 Ô VÀ CẢ 3 LƯỢT ĐỔI LẠI ĐỀU CÙNG 1 BẬC (`tier`)!
+ * Hoàn toàn chạy trong RAM cục bộ (`0₫`, 0 ghi DB, 0 tốn quota).
+ */
+export function createSameTierAugmentRound(params: {
+  tier: QuestAugmentTier
+  stageCode?: AugmentStageCode
+  focus: AugmentRoundFocus
+  context: QuestAugmentVaultContext
+  nowIso?: string
+  boardNonce?: string
+}): QuestAugmentBoard {
+  const generatedAt = params.nowIso ?? new Date().toISOString()
+  const dateKey = generatedAt.slice(0, 10)
+  const boardNonce =
+    params.boardNonce ?? `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+
+  let pairs: readonly [
+    readonly [AugmentBlueprint, AugmentBlueprint],
+    readonly [AugmentBlueprint, AugmentBlueprint],
+    readonly [AugmentBlueprint, AugmentBlueprint],
+  ]
+
+  if (params.focus.topic === 'study') {
+    const pool = buildStudyPoolForTier(params.tier, params.context, params.focus)
+    pairs = [
+      [pool[0], pool[3]],
+      [pool[1], pool[4]],
+      [pool[2], pool[5]],
+    ]
+  } else if (params.focus.topic === 'tft') {
+    const pool = buildTftPoolForTier(params.tier, params.context, params.focus)
+    pairs = [
+      [pool[0], pool[3]],
+      [pool[1], pool[4]],
+      [pool[2], pool[5]],
+    ]
+  } else if (params.focus.topic === 'life') {
+    const pool = buildLifePoolForTier(params.tier, params.context, params.focus)
+    pairs = [
+      [pool[0], pool[3]],
+      [pool[1], pool[4]],
+      [pool[2], pool[5]],
+    ]
+  } else {
+    // mixed: 1 Học tập · 1 TFT · 1 Đời sống — CẢ 3 CÙNG BẬC `params.tier`!
+    const studyPool = buildStudyPoolForTier(params.tier, params.context, params.focus)
+    const tftPool = buildTftPoolForTier(params.tier, params.context, params.focus)
+    const lifePool = buildLifePoolForTier(params.tier, params.context, params.focus)
+    pairs = [
+      [studyPool[0], studyPool[1]],
+      [tftPool[0], tftPool[1]],
+      [lifePool[0], lifePool[1]],
+    ]
+  }
+
+  const builtSlots = pairs.map(([primaryBp, backupBp], idx) => ({
+    slotIndex: idx as 0 | 1 | 2,
+    tier: params.tier,
+    current: materializeAugmentCard({
+      tier: params.tier,
+      blueprint: primaryBp,
+      dateKey,
+      boardNonce,
+    }),
+    backup: materializeAugmentCard({
+      tier: params.tier,
+      blueprint: backupBp,
+      dateKey,
+      boardNonce,
+    }),
+    rerollsRemaining: 1 as const,
+    rerolled: false,
+  })) as [QuestAugmentSlot, QuestAugmentSlot, QuestAugmentSlot]
+
+  return {
+    boardId: `round_${params.stageCode ?? 'custom'}_${boardNonce}`,
+    topic: params.focus.topic,
+    roundTier: params.tier,
+    stageCode: params.stageCode,
+    generatedAt,
+    slots: builtSlots,
+  }
+}
+
+/**
+ * Tương thích ngược với các bài test WS4 tạo nhanh bảng 3 bậc Bạc / Vàng / Kim Cương.
  */
 export function createQuestAugmentBoard(params: {
   topic: QuestAugmentTopic
@@ -586,20 +943,6 @@ export function createQuestAugmentBoard(params: {
   const dateKey = generatedAt.slice(0, 10)
   const boardNonce =
     params.boardNonce ?? `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
-
-  const pairForSlot = (
-    tier: QuestAugmentTier,
-    slotIndex: 0 | 1 | 2
-  ): [AugmentBlueprint, AugmentBlueprint] => {
-    if (params.topic === 'study') return buildStudyPair(tier, params.context)
-    if (params.topic === 'tft') return buildTftPair(tier, params.context)
-    if (params.topic === 'life') return buildLifePair(tier, params.context)
-    // mixed: 3 nhánh rõ ràng — Học tập (Bạc), TFT (Vàng), Đời sống (Kim Cương)
-    if (slotIndex === 0) return buildStudyPair(tier, params.context)
-    if (slotIndex === 1) return buildTftPair(tier, params.context)
-    return buildLifePair(tier, params.context)
-  }
-
   const tiers: readonly [QuestAugmentTier, QuestAugmentTier, QuestAugmentTier] = [
     'silver',
     'gold',
@@ -608,19 +951,26 @@ export function createQuestAugmentBoard(params: {
 
   const builtSlots = tiers.map((tier, idx) => {
     const slotIndex = idx as 0 | 1 | 2
-    const [primaryBp, backupBp] = pairForSlot(tier, slotIndex)
+    let pool: readonly AugmentBlueprint[]
+    if (params.topic === 'study') pool = buildStudyPoolForTier(tier, params.context)
+    else if (params.topic === 'tft') pool = buildTftPoolForTier(tier, params.context)
+    else if (params.topic === 'life') pool = buildLifePoolForTier(tier, params.context)
+    else if (slotIndex === 0) pool = buildStudyPoolForTier(tier, params.context)
+    else if (slotIndex === 1) pool = buildTftPoolForTier(tier, params.context)
+    else pool = buildLifePoolForTier(tier, params.context)
+
     return {
       slotIndex,
       tier,
       current: materializeAugmentCard({
         tier,
-        blueprint: primaryBp,
+        blueprint: pool[0],
         dateKey,
         boardNonce,
       }),
       backup: materializeAugmentCard({
         tier,
-        blueprint: backupBp,
+        blueprint: pool[1],
         dateKey,
         boardNonce,
       }),
@@ -638,7 +988,7 @@ export function createQuestAugmentBoard(params: {
 }
 
 /**
- * Đổi lại (reroll) đúng 1 ô duy nhất trong RAM (tối đa 1 lượt/ô, 0₫, không ảnh hưởng 2 ô kia).
+ * Đổi lại (reroll) đúng 1 ô duy nhất trong RAM (tối đa 1 lượt/ô, 0₫, giữ đúng bậc Lõi).
  */
 export function rerollQuestAugmentSlot(
   board: QuestAugmentBoard,
@@ -674,7 +1024,7 @@ export function buildRawProposalFromAugmentCard(params: {
   const nowIso = params.nowIso ?? new Date().toISOString()
   const nowMs = Date.parse(nowIso)
   const dateKey = nowIso.slice(0, 10)
-  const hashSeed = `mylife:augment:select:v1:${dateKey}:${params.card.optionId}:${params.vaultGeneration}`
+  const hashSeed = `mylife:augment:select:v2:${dateKey}:${params.card.optionId}:${params.vaultGeneration}`
   const proposalId = `prop_aug_${sha256HexSync(hashSeed).slice(0, 28)}`
   const idempotencyKey = `idem_aug_${sha256HexSync(`${hashSeed}:idem`).slice(0, 28)}`
   const inputHash = sha256HexSync(
@@ -737,7 +1087,6 @@ export async function selectQuestAugmentAndAccept(params: {
   }
   const nowIso = params.nowIso ?? new Date().toISOString()
 
-  // Bước 1: Đưa vào staging chuẩn AI-4.2 (kiểm tra schema, quota, idempotency, Generation Guard)
   const rawProposal = buildRawProposalFromAugmentCard({
     card: params.card,
     vaultGeneration: expectedGeneration,
@@ -751,7 +1100,6 @@ export async function selectQuestAugmentAndAccept(params: {
     nowIso,
   })
 
-  // Bước 2: Chấp nhận nguyên tử AI-4.3 (tạo Quest accepted + Task liên kết trong 1 IDB transaction, 0 XP)
   const accepted = await acceptQuestProposalRecord({
     vaultKey: params.vaultKey,
     repository: params.repository,
@@ -767,4 +1115,43 @@ export async function selectQuestAugmentAndAccept(params: {
     task: accepted.task,
     vaultMeta: accepted.vaultMeta,
   }
+}
+
+/**
+ * Hoàn thành 1 Lõi đang làm trong Trận: tự chuyển `accepted -> in_progress` nếu cần rồi
+ * gọi `completeQuestRecord()` để xác minh tiêu chí và ghi nhận EXP vào XP Ledger bất biến.
+ */
+export async function completeAugmentQuest(params: {
+  vaultKey: CryptoKey | null | undefined
+  repository: VaultRepository
+  quest: Quest
+  verifiedCriterionIds: readonly string[]
+  expectedGeneration: number
+  nowIso?: string
+}): Promise<CompleteQuestResult> {
+  assertValidUnlockedVaultKey(params.vaultKey)
+  const expectedGeneration = assertProvidedExpectedGeneration(params)
+  if (expectedGeneration === undefined) {
+    throw new Error('expectedGeneration là bắt buộc khi hoàn thành Lõi Quest.')
+  }
+  const nowIso = params.nowIso ?? new Date().toISOString()
+
+  if (params.quest.status === 'accepted') {
+    await startQuestRecord({
+      vaultKey: params.vaultKey,
+      repository: params.repository,
+      questId: params.quest.id,
+      expectedGeneration,
+      nowIso,
+    })
+  }
+
+  return completeQuestRecord({
+    vaultKey: params.vaultKey,
+    repository: params.repository,
+    questId: params.quest.id,
+    verifiedCriterionIds: [...params.verifiedCriterionIds],
+    expectedGeneration,
+    nowIso,
+  })
 }

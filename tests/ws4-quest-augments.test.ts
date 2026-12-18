@@ -1,16 +1,27 @@
 import { indexedDB as fakeIndexedDB, IDBKeyRange as fakeIDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getTacticianTier } from '../src/components/tacticianTier'
 import { calculateQuestXpV1 } from '../src/domain/quest'
 import { MutationConflictError } from '../src/features/mutationGuard'
 import { listAcceptedQuestsWithEnvelopeMeta } from '../src/features/quest/questApprovalService'
 import {
+  completeAugmentQuest,
+  createFreshAugmentMatchState,
   createQuestAugmentBoard,
+  createSameTierAugmentRound,
   loadAugmentContextFromVault,
   rerollQuestAugmentSlot,
+  resolveAugmentMatchState,
+  rollTftAugmentTier,
+  savePersistedAugmentMatch,
   selectQuestAugmentAndAccept,
+  type PersistedAugmentMatchState,
   type QuestAugmentTopic,
 } from '../src/features/quest/questAugmentService'
-import { listXpLedgerWithEnvelopeMeta } from '../src/features/quest/questExecutionService'
+import {
+  listAllQuestEntitiesForRpg,
+  listXpLedgerWithEnvelopeMeta,
+} from '../src/features/quest/questExecutionService'
 import {
   listQuestProposalsWithEnvelopeMeta,
   QuestQuotaExceededError,
@@ -270,5 +281,147 @@ describe('TFT-Style 3-Augment Quest Picker (Bạc / Vàng / Kim Cương)', () =>
         nowIso: '2026-12-18T10:20:00.000Z',
       })
     ).rejects.toThrow(QuestQuotaExceededError)
+  })
+
+  it('rolls weighted TFT tiers per stage, generates 3 same-tier cards with Guided Drill-Down (e.g. Tiếng Nhật 10p), preserves tier on reroll, and maps Tactician Gems', () => {
+    // Stage weighted probabilities
+    expect(rollTftAugmentTier(1, 0.2)).toBe('silver')
+    expect(rollTftAugmentTier(1, 0.6)).toBe('gold')
+    expect(rollTftAugmentTier(1, 0.9)).toBe('prismatic')
+    expect(rollTftAugmentTier(3, 0.1)).toBe('silver')
+    expect(rollTftAugmentTier(3, 0.5)).toBe('gold')
+    expect(rollTftAugmentTier(3, 0.7)).toBe('prismatic')
+
+    const emptyCtx = {
+      studyNotes: [],
+      tftMatches: [],
+      goals: [],
+      habits: [],
+      openTasks: [],
+    }
+    for (const tier of ['silver', 'gold', 'prismatic'] as const) {
+      const round = createSameTierAugmentRound({
+        tier,
+        stageCode: '2-1',
+        focus: {
+          topic: 'study',
+          studySubject: 'Tiếng Nhật',
+          studyMinutes: 10,
+        },
+        context: emptyCtx,
+        nowIso: '2026-12-18T11:00:00.000Z',
+        boardNonce: `same_${tier}`,
+      })
+      expect(round.roundTier).toBe(tier)
+      expect(round.slots.every((s) => s.tier === tier && s.current.tier === tier && s.backup.tier === tier)).toBe(true)
+      expect(round.slots.every((s) => s.current.title.includes('Tiếng Nhật'))).toBe(true)
+      expect(round.slots.every((s) => s.current.estMinutes === 10)).toBe(true)
+
+      // Reroll preserves exact same tier & updates only target slot
+      const rerolled = rerollQuestAugmentSlot(round, 1)
+      expect(rerolled.changed).toBe(true)
+      expect(rerolled.board.slots[1].current.tier).toBe(tier)
+      expect(rerolled.board.slots[1].current.title).toContain('Tiếng Nhật')
+      expect(rerolled.board.slots[0].rerollsRemaining).toBe(1)
+      expect(rerolled.board.slots[2].rerollsRemaining).toBe(1)
+    }
+
+    // Tactician Tier Gem thresholds (Standard / Legendary / Mythic / Prestige)
+    expect(getTacticianTier(1).id).toBe('standard')
+    expect(getTacticianTier(5).id).toBe('legendary')
+    expect(getTacticianTier(10).id).toBe('mythic')
+    expect(getTacticianTier(20).id).toBe('prestige')
+  })
+
+  it('completes a full 3-stage TFT Match (2-1 -> 3-2 -> 4-2) with sequential unlocks, verified XP Ledger awards, and non-sensitive match persistence', async () => {
+    const dbName = `mylife_aug_match_${Date.now()}_${Math.random().toString(36).slice(2)}`
+    createdDbs.push(dbName)
+    const { repository, vaultKey, meta } = await setupVault(dbName)
+    const context = await loadAugmentContextFromVault({ vaultKey, repository })
+
+    // Deterministic match with Silver 2-1, Gold 3-2, Prismatic 4-2
+    let matchState: PersistedAugmentMatchState = createFreshAugmentMatchState(
+      1,
+      (() => {
+        const rolls = [0.2, 0.2, 0.5, 0.9]
+        let idx = 0
+        return () => rolls[idx++ % rolls.length]
+      })()
+    )
+
+    // Initially: 2-1 ready, 3-2 & 4-2 locked
+    let resolved = resolveAugmentMatchState({
+      persisted: matchState,
+      quests: [],
+      xpByQuestId: new Map(),
+    })
+    expect(resolved.slots.map((s) => s.status)).toEqual(['ready', 'locked', 'locked'])
+
+    // Play through all 3 stages: pick -> complete -> unlock next
+    for (let i = 0; i < 3; i += 1) {
+      const slot = matchState.slots[i]
+      const round = createSameTierAugmentRound({
+        tier: slot.tier,
+        stageCode: slot.stageCode,
+        focus: { topic: 'mixed' },
+        context,
+        nowIso: `2026-12-18T12:0${i}:00.000Z`,
+        boardNonce: `stage_${i}`,
+      })
+      const picked = await selectQuestAugmentAndAccept({
+        vaultKey,
+        repository,
+        card: round.slots[i % 3].current,
+        expectedGeneration: meta.activeGeneration,
+        nowIso: `2026-12-18T12:0${i}:10.000Z`,
+      })
+
+      const updatedSlots: PersistedAugmentMatchState['slots'] = [
+        i === 0 ? { ...matchState.slots[0], questId: picked.quest.id } : matchState.slots[0],
+        i === 1 ? { ...matchState.slots[1], questId: picked.quest.id } : matchState.slots[1],
+        i === 2 ? { ...matchState.slots[2], questId: picked.quest.id } : matchState.slots[2],
+      ]
+      matchState = {
+        ...matchState,
+        slots: updatedSlots,
+      }
+      savePersistedAugmentMatch(matchState)
+
+      // Complete active stage via verified criteria
+      const completed = await completeAugmentQuest({
+        vaultKey,
+        repository,
+        quest: picked.quest,
+        verifiedCriterionIds: picked.quest.acceptanceCriteria.map((c) => c.id),
+        expectedGeneration: meta.activeGeneration,
+        nowIso: `2026-12-18T12:0${i}:45.000Z`,
+      })
+      expect(completed.quest.status).toBe('completed')
+      expect(completed.xpEntry.deltaXp).toBeGreaterThan(0)
+    }
+
+    const allQuests = await listAllQuestEntitiesForRpg({ vaultKey, repository })
+    const ledger = await listXpLedgerWithEnvelopeMeta({ vaultKey, repository })
+    const xpMap = new Map<string, number>()
+    for (const e of ledger.entries) {
+      xpMap.set(e.questId, (xpMap.get(e.questId) ?? 0) + e.deltaXp)
+    }
+
+    resolved = resolveAugmentMatchState({
+      persisted: matchState,
+      quests: allQuests,
+      xpByQuestId: xpMap,
+    })
+    expect(resolved.slots.map((s) => s.status)).toEqual(['completed', 'completed', 'completed'])
+    expect(resolved.completedCount).toBe(3)
+    expect(resolved.isMatchCompleted).toBe(true)
+    expect(resolved.totalMatchXp).toBeGreaterThan(0)
+
+    // Ensure localStorage persisted payload contains ONLY non-sensitive IDs, never quest titles
+    const rawStored = window.localStorage.getItem('mylife.augmentMatch.v1') ?? ''
+    expect(rawStored).toContain(matchState.matchId)
+    for (const q of allQuests) {
+      expect(rawStored).not.toContain(q.title)
+    }
   })
 })

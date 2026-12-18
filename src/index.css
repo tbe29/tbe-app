@@ -32,6 +32,12 @@
   --radius-full: 9999px;
   --touch-target-min: 2.75rem; /* 44px - Chuẩn Apple HIG cho iPhone */
 
+  /* Shared Motion Tokens (ui-ux-pro-max 60fps spring & deceleration curves) */
+  --motion-fast: 130ms;
+  --motion-base: 240ms;
+  --motion-flip: 420ms;
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
   /* Layout & iOS Safe Area Tokens */
   --app-max-width: 430px; /* Kích thước chuẩn màn hình dọc iPhone Pro Max */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -39,11 +45,13 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
-  /* Default Theme: Light (Giao diện Sáng) */
-  --bg-backdrop: #e2e8f0;
-  --bg-app: #f8fafc;
+  /* Default Theme: Light (Anime Daylight Sky + Frosted Hextech Glass) */
+  --bg-backdrop: #dbeafe;
+  --bg-app: #edf6ff;
   --bg-surface: #ffffff;
+  --bg-surface-glass: rgba(255, 255, 255, var(--card-glass-alpha, 0.84));
   --bg-surface-subtle: #f1f5f9;
+  --bg-popover-glass: rgba(255, 255, 255, 0.98);
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #64748b;
@@ -86,30 +94,32 @@
   color-scheme: light;
 }
 
-/* Giao diện Tối tự động theo hệ thống khi chưa chọn thủ công */
+/* Giao diện Tối tự động theo hệ thống khi chưa chọn thủ công (TFT Hextech Minimalist) */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg-backdrop: #020617;
-    --bg-app: #0f172a;
-    --bg-surface: #1e293b;
-    --bg-surface-subtle: #162032;
-    --text-primary: #f8fafc;
-    --text-secondary: #cbd5e1;
-    --text-muted: #94a3b8;
-    --border-subtle: #334155;
-    --border-strong: #475569;
-    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35);
-    --shadow-shell: 0 16px 40px rgba(0, 0, 0, 0.6);
+    --bg-backdrop: #050a14;
+    --bg-app: #081020;
+    --bg-surface: #0f1b2e;
+    --bg-surface-glass: rgba(13, 24, 44, var(--card-glass-alpha, 0.82));
+    --bg-surface-subtle: #14243c;
+    --bg-popover-glass: rgba(11, 21, 39, 0.97);
+    --text-primary: #f0e6d2;
+    --text-secondary: #a8b7cc;
+    --text-muted: #7c90ab;
+    --border-subtle: rgba(200, 170, 110, 0.22);
+    --border-strong: rgba(200, 170, 110, 0.48);
+    --shadow-card: 0 8px 24px rgba(2, 6, 18, 0.42);
+    --shadow-shell: 0 18px 48px rgba(2, 6, 18, 0.65);
 
-    --accent-primary: #818cf8;
-    --accent-primary-hover: #a5b4fc;
-    --accent-solid-bg: #4f46e5;
-    --accent-solid-bg-hover: #4338ca;
-    --accent-solid-text: #ffffff;
-    --accent-text: #c4bfff;
-    --accent-soft: rgba(99, 102, 241, 0.16);
-    --accent-border: rgba(129, 140, 248, 0.4);
-    --accent-contrast: #ffffff;
+    --accent-primary: #c8aa6e;
+    --accent-primary-hover: #e2c88d;
+    --accent-solid-bg: #1b385c;
+    --accent-solid-bg-hover: #244875;
+    --accent-solid-text: #f0e6d2;
+    --accent-text: #e2c88d;
+    --accent-soft: rgba(200, 170, 110, 0.14);
+    --accent-border: rgba(200, 170, 110, 0.42);
+    --accent-contrast: #09111f;
 
     --status-ok-bg: rgba(16, 185, 129, 0.15);
     --status-ok-text: #6ee7b7;
@@ -118,44 +128,46 @@
     --danger-text: #fda4af;
     --danger-border: rgba(251, 113, 133, 0.4);
     --danger-solid: #e11d48;
-    --warning-bg: rgba(245, 158, 11, 0.16);
-    --warning-text: #fcd34d;
-    --warning-border: rgba(251, 191, 36, 0.38);
-    --income-text: #6ee7b7;
-    --savings-text: #67e8f9;
-    --rpg-gold: #f6d990;
-    --rpg-gold-soft: rgba(246, 217, 144, 0.16);
-    --rpg-cyan: #7dd3fc;
-    --rpg-cyan-soft: rgba(75, 197, 213, 0.16);
-    --header-glass: rgba(25, 26, 43, 0.86);
+    --warning-bg: rgba(200, 170, 110, 0.16);
+    --warning-text: #f0d799;
+    --warning-border: rgba(200, 170, 110, 0.44);
+    --income-text: #34d399;
+    --savings-text: #2dd4bf;
+    --rpg-gold: #c8aa6e;
+    --rpg-gold-soft: rgba(200, 170, 110, 0.16);
+    --rpg-cyan: #0ac8b9;
+    --rpg-cyan-soft: rgba(10, 200, 185, 0.15);
+    --header-glass: rgba(9, 17, 31, 0.88);
 
     color-scheme: dark;
   }
 }
 
-/* Giao diện Tối khi chọn trực tiếp */
+/* Giao diện Tối khi chọn trực tiếp (TFT Hextech Minimalist) */
 :root[data-theme='dark'] {
-  --bg-backdrop: #0b0b18;
-  --bg-app: #11111f;
-  --bg-surface: #191a2b;
-  --bg-surface-subtle: #202034;
-  --text-primary: #f5f3fb;
-  --text-secondary: #c6c3d4;
-  --text-muted: #9693aa;
-  --border-subtle: #302f47;
-  --border-strong: #48445f;
-  --shadow-card: 0 8px 24px rgba(5, 5, 16, 0.24);
-  --shadow-shell: 0 18px 48px rgba(5, 5, 16, 0.48);
+  --bg-backdrop: #050a14;
+  --bg-app: #081020;
+  --bg-surface: #0f1b2e;
+  --bg-surface-glass: rgba(13, 24, 44, var(--card-glass-alpha, 0.82));
+  --bg-surface-subtle: #14243c;
+  --bg-popover-glass: rgba(11, 21, 39, 0.97);
+  --text-primary: #f0e6d2;
+  --text-secondary: #a8b7cc;
+  --text-muted: #7c90ab;
+  --border-subtle: rgba(200, 170, 110, 0.22);
+  --border-strong: rgba(200, 170, 110, 0.48);
+  --shadow-card: 0 8px 24px rgba(2, 6, 18, 0.42);
+  --shadow-shell: 0 18px 48px rgba(2, 6, 18, 0.65);
 
-  --accent-primary: #8c82ed;
-  --accent-primary-hover: #a39af7;
-  --accent-solid-bg: #4f46e5;
-  --accent-solid-bg-hover: #4338ca;
-  --accent-solid-text: #ffffff;
-  --accent-text: #c4bfff;
-  --accent-soft: rgba(140, 130, 237, 0.16);
-  --accent-border: rgba(180, 171, 255, 0.44);
-  --accent-contrast: #ffffff;
+  --accent-primary: #c8aa6e;
+  --accent-primary-hover: #e2c88d;
+  --accent-solid-bg: #1b385c;
+  --accent-solid-bg-hover: #244875;
+  --accent-solid-text: #f0e6d2;
+  --accent-text: #e2c88d;
+  --accent-soft: rgba(200, 170, 110, 0.14);
+  --accent-border: rgba(200, 170, 110, 0.42);
+  --accent-contrast: #09111f;
 
   --status-ok-bg: rgba(16, 185, 129, 0.15);
   --status-ok-text: #6ee7b7;
@@ -164,16 +176,16 @@
   --danger-text: #fda4af;
   --danger-border: rgba(251, 113, 133, 0.4);
   --danger-solid: #e11d48;
-  --warning-bg: rgba(245, 158, 11, 0.16);
-  --warning-text: #fcd34d;
-  --warning-border: rgba(251, 191, 36, 0.38);
-  --income-text: #6ee7b7;
-  --savings-text: #67e8f9;
-  --rpg-gold: #f6d990;
-  --rpg-gold-soft: rgba(246, 217, 144, 0.16);
-  --rpg-cyan: #7dd3fc;
-  --rpg-cyan-soft: rgba(75, 197, 213, 0.16);
-  --header-glass: rgba(25, 26, 43, 0.86);
+  --warning-bg: rgba(200, 170, 110, 0.16);
+  --warning-text: #f0d799;
+  --warning-border: rgba(200, 170, 110, 0.44);
+  --income-text: #34d399;
+  --savings-text: #2dd4bf;
+  --rpg-gold: #c8aa6e;
+  --rpg-gold-soft: rgba(200, 170, 110, 0.16);
+  --rpg-cyan: #0ac8b9;
+  --rpg-cyan-soft: rgba(10, 200, 185, 0.15);
+  --header-glass: rgba(9, 17, 31, 0.88);
 
   color-scheme: dark;
 }
@@ -350,6 +362,7 @@ button {
   cursor: pointer;
   background: none;
   border: none;
+  touch-action: manipulation;
 }
 
 /* Hỗ trợ điều hướng bàn phím rõ ràng (Keyboard Accessibility) */

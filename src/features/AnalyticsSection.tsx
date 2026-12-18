@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useVault } from '../app/vaultContextInstance'
 import type { FinanceRecord, GoalItem, HabitItem, TaskItem } from '../types/models'
 import { getLocalDateKey as localDateKey } from '../utils/dateKey'
-import { listFinanceRecords, summarizeMonthlyFinance } from './financeService'
+import { listFinanceRecords, resolveIncomeDestinationWallet, summarizeMonthlyFinance } from './financeService'
 import { listGoals } from './goalService'
 import { listHabits } from './habitService'
 import { resolveLocalHabitStartKey } from './moduleFilters'
@@ -76,7 +76,19 @@ export function AnalyticsSection() {
   }, [loadData, vaultMeta?.activeGeneration, vaultMeta?.currentRevision])
 
   const financeSummary = useMemo(() => summarizeMonthlyFinance(transactions, month), [month, transactions])
-  const { income, expenses, transfers, incomeCount, expenseCount } = financeSummary
+  const savedInMonth = financeSummary.savingsIncome + financeSummary.transfers
+  const savingsDepositsCount = useMemo(
+    () =>
+      transactions.filter(
+        (item) =>
+          'financeModelVersion' in item &&
+          'date' in item &&
+          item.date.startsWith(month) &&
+          (item.type === 'transfer' ||
+            (item.type === 'income' && resolveIncomeDestinationWallet(item) === 'savings'))
+      ).length,
+    [transactions, month]
+  )
   const monthTasks = tasks.filter((item) => item.dueDate?.startsWith(month))
   const taskDone = monthTasks.filter((item) => item.completed).length
   const habitStats = useMemo(() => countHabitSchedule(habits, month), [habits, month])
@@ -98,10 +110,8 @@ export function AnalyticsSection() {
         <>
           <h3 className="analytics-period-heading">{monthLabel}</h3>
           <div className="analytics-card-grid">
-            <article className="analytics-metric-card"><span className="module-item-desc">Tổng thu</span><strong>{money(income)}</strong><span className="brand-subtitle">{incomeCount} khoản</span></article>
-            <article className="analytics-metric-card"><span className="module-item-desc">Tổng chi</span><strong>{money(expenses)}</strong><span className="brand-subtitle">{expenseCount} khoản</span></article>
-            <article className="analytics-metric-card"><span className="module-item-desc">Chênh lệch thu – chi</span><strong>{money(income - expenses)}</strong><span className="brand-subtitle">Tính từ các giao dịch đã nhập</span></article>
-            <article className="analytics-metric-card"><span className="module-item-desc">Chuyển vào tiết kiệm</span><strong>{money(transfers)}</strong><span className="brand-subtitle">Chuyển nội bộ, không tính thu/chi</span></article><article className="analytics-metric-card"><span className="module-item-desc">Công việc đến hạn</span><strong>{taskDone}/{monthTasks.length}</strong><span className="brand-subtitle">Đã hoàn thành / tổng số</span></article>
+            <article className="analytics-metric-card"><span className="module-item-desc">Tiết kiệm trong tháng</span><strong>{money(savedInMonth)}</strong><span className="brand-subtitle">{savingsDepositsCount > 0 ? `${savingsDepositsCount} lần gửi` : 'Chưa có khoản gửi'}</span></article>
+            <article className="analytics-metric-card"><span className="module-item-desc">Công việc đến hạn</span><strong>{taskDone}/{monthTasks.length}</strong><span className="brand-subtitle">Đã hoàn thành / tổng số</span></article>
           </div>
 
           <div className="analytics-progress-group">

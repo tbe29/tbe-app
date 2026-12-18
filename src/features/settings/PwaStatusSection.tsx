@@ -75,7 +75,7 @@ export function PwaStatusSection() {
       )}
       {state.updateAvailable && (
         <div className="pwa-status-banner" role="status">
-          <span className="module-item-name">Có bản MyLife mới</span>
+          <span className="module-item-name">Có bản tbe mới</span>
           <button
             type="button"
             className="selftest-action-btn"

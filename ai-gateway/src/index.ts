@@ -29,6 +29,14 @@ import {
 import { getModelPricingVerificationStatus } from './cost/pricing.ts'
 import { CloudCryptoError, encryptCloudJson, resolveKekKeyring } from './crypto/envelopeCrypto.ts'
 import { classifySandboxProviderConfiguration } from './providers/aiProvider.ts'
+import {
+  handleGeminiAskProxyRequest,
+  resolveGeminiAskCorsHeaders,
+} from './routes/geminiAskProxy.ts'
+import {
+  handleTftHistoryProxyRequest,
+  resolveTftCorsHeaders,
+} from './routes/tftProxy.ts'
 import { enforceRateLimit, RateLimitExceededError } from './security/rateLimiter.ts'
 import {
   ackWorkspacePullOutcomes,
@@ -52,6 +60,7 @@ import {
 export interface WorkerRuntimeOptions {
   nowMs?: () => number
   providerOverride?: AiProvider
+  fetchImpl?: typeof fetch
 }
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
@@ -148,20 +157,26 @@ export function createGatewayHandler(options?: WorkerRuntimeOptions) {
       try {
         if (method === 'GET' && path === '/health') {
           const cfg = classifySandboxProviderConfiguration(env)
-          return jsonResponse({
-            ok: true,
-            service: 'mylife-ai-gateway-local',
-            environment: env.ENVIRONMENT ?? 'local_synthetic_test',
-            aiDataMode: env.AI_DATA_MODE ?? 'synthetic_only',
-            aiProviderMode: cfg.configuredMode,
-            normalizedProviderMode: cfg.normalizedMode,
-            geminiLiveEnabled: false,
-            geminiPrepared: cfg.preparedWithoutNetwork || cfg.normalizedMode === 'gemini_free_synthetic',
-            pricingVerificationStatus: getModelPricingVerificationStatus(cfg.configuredModelId),
-            diagnosticCode: cfg.diagnosticCode,
-            paidApiLocked: true,
-            timestamp: new Date(nowMs).toISOString(),
-          })
+          return jsonResponse(
+            {
+              ok: true,
+              service: 'mylife-ai-gateway-local',
+              environment: env.ENVIRONMENT ?? 'local_synthetic_test',
+              aiDataMode: env.AI_DATA_MODE ?? 'synthetic_only',
+              aiProviderMode: cfg.configuredMode,
+              normalizedProviderMode: cfg.normalizedMode,
+              geminiLiveEnabled: false,
+              geminiPrepared: cfg.preparedWithoutNetwork || cfg.normalizedMode === 'gemini_free_synthetic',
+              geminiAskProxyAvailable: true,
+              geminiAskServerKeyConfigured: cfg.hasServerApiKey,
+              pricingVerificationStatus: getModelPricingVerificationStatus(cfg.configuredModelId),
+              diagnosticCode: cfg.diagnosticCode,
+              paidApiLocked: true,
+              timestamp: new Date(nowMs).toISOString(),
+            },
+            200,
+            resolveGeminiAskCorsHeaders(request.headers.get('Origin'))
+          )
         }
 
         if (path.startsWith('/v1/finance') || path.startsWith('/v1/journal')) {
@@ -175,7 +190,47 @@ export function createGatewayHandler(options?: WorkerRuntimeOptions) {
           )
         }
 
+        if (method === 'OPTIONS' && path === '/v1/tft/history') {
+          return new Response(null, {
+            status: 204,
+            headers: resolveTftCorsHeaders(request.headers.get('Origin')),
+          })
+        }
+
+        if (method === 'OPTIONS' && path === '/v1/ai/gemini-ask') {
+          return new Response(null, {
+            status: 204,
+            headers: resolveGeminiAskCorsHeaders(request.headers.get('Origin')),
+          })
+        }
+
         const bodyText = method === 'GET' || method === 'HEAD' ? '' : await request.text()
+
+        if (method === 'POST' && path === '/v1/tft/history') {
+          await enforceRateLimit({
+            db: env.DB,
+            bucketKey: `tft_proxy:${clientIp}`,
+            windowSeconds: 60,
+            maxRequests: 12,
+            nowMs,
+          })
+          return await handleTftHistoryProxyRequest(request, bodyText, {
+            fetchImpl: options?.fetchImpl,
+          })
+        }
+
+        if (method === 'POST' && path === '/v1/ai/gemini-ask') {
+          await enforceRateLimit({
+            db: env.DB,
+            bucketKey: `gemini_ask:${clientIp}`,
+            windowSeconds: 60,
+            maxRequests: 15,
+            nowMs,
+          })
+          return await handleGeminiAskProxyRequest(request, bodyText, env, {
+            fetchImpl: options?.fetchImpl,
+          })
+        }
 
         if (method === 'POST' && path === '/v1/devices/pair') {
           await enforceRateLimit({

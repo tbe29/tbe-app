@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useVault } from '../../app/vaultContextInstance'
+import { UiIcon } from '../../components/TftVisualIcons'
 import type { TftMatchReview, TftMistakeCategory } from '../../types/models'
 import { getLocalDateKey } from '../../utils/dateKey'
 import { focusAndScrollField } from '../../utils/focusField'
@@ -9,6 +10,13 @@ import {
   stageQuestProposal,
 } from '../quest/questProposalService'
 import { useOpenSettingsModule } from '../settings/SettingsNavigationContext'
+import {
+  fetchTftHistoryViaProxy,
+  parseQuickTftPaste,
+  TFT_IMPORT_REGIONS,
+  type ParsedTftImportMatch,
+  type TftImportRegion,
+} from './tftRiotImportService'
 import {
   buildTftImprovementRawProposal,
   computeTftPracticeStats,
@@ -49,6 +57,18 @@ export function TftPracticeSection() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [stagedProposalReady, setStagedProposalReady] = useState(false)
+
+  // Quick-Paste Offline & Riot API Proxy Importer (RAM-only key, never stored)
+  const [isImportOpen, setIsImportOpen] = useState(false)
+  const [importTab, setImportTab] = useState<'paste' | 'riot'>('paste')
+  const [pasteText, setPasteText] = useState('')
+  const [riotIdInput, setRiotIdInput] = useState('')
+  const [riotRegion, setRiotRegion] = useState<TftImportRegion>('VN2')
+  const [riotApiKey, setRiotApiKey] = useState('')
+  const [proxyUrl, setProxyUrl] = useState('http://127.0.0.1:8787')
+  const [importPreview, setImportPreview] = useState<ParsedTftImportMatch[]>([])
+  const [fetchingHistory, setFetchingHistory] = useState(false)
+  const [importingMatches, setImportingMatches] = useState(false)
 
   const reload = useCallback(async () => {
     if (!vaultKey) return
@@ -236,6 +256,96 @@ export function TftPracticeSection() {
     }
   }
 
+  const handleParseQuickPaste = () => {
+    setError(null)
+    setNotice(null)
+    const parsed = parseQuickTftPaste(pasteText)
+    if (parsed.length === 0) {
+      setImportPreview([])
+      setError('Chưa nhận diện được trận nào. Ví dụ: "Top 2 | Fast 8 Học Viện | xếp bài"')
+      return
+    }
+    setImportPreview(parsed)
+    setNotice(`Đã phân tích ${parsed.length} trận TFT — kiểm tra bên dưới rồi bấm Lưu vào Vault.`)
+  }
+
+  const handleFetchRiotHistory = async () => {
+    setFetchingHistory(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await fetchTftHistoryViaProxy({
+        proxyBaseUrl: proxyUrl,
+        riotId: riotIdInput,
+        region: riotRegion,
+        riotApiKey,
+        count: 5,
+      })
+      setImportPreview(result.matches)
+      setNotice(
+        result.matches.length > 0
+          ? `Đã kéo ${result.matches.length} trận gần nhất của ${result.riotId}. Bấm Lưu vào Vault để ghi mã hóa.`
+          : `Chưa tìm thấy trận TFT gần đây cho ${result.riotId}.`
+      )
+    } catch (err) {
+      setImportPreview([])
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể kéo lịch sử đấu TFT qua Worker proxy.'
+      )
+    } finally {
+      setFetchingHistory(false)
+    }
+  }
+
+  const handleSaveImportedMatches = async () => {
+    if (!vaultKey || importPreview.length === 0 || importingMatches) return
+    const sessionGeneration = loadedGeneration ?? vaultMeta?.activeGeneration
+    if (typeof sessionGeneration !== 'number') {
+      setError('Phiên Vault chưa sẵn sàng. Hãy tải lại trang.')
+      return
+    }
+    setImportingMatches(true)
+    setError(null)
+    setNotice(null)
+    let savedCount = 0
+    try {
+      for (const item of importPreview) {
+        await createTftMatchReview({
+          vaultKey,
+          repository,
+          input: {
+            placement: item.placement,
+            compPlayed: item.compPlayed,
+            mistakeCategory: item.mistakeCategory,
+            lessonNote: item.lessonNote,
+            durationMinutes: item.durationMinutes,
+            matchDate: item.matchDate,
+          },
+          expectedGeneration: sessionGeneration,
+        })
+        savedCount += 1
+      }
+      setImportPreview([])
+      setPasteText('')
+      setIsImportOpen(false)
+      setNotice(`Đã nhập và mã hóa ${savedCount} trận TFT vào Vault cục bộ.`)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Chỉ lưu được ${savedCount}/${importPreview.length} trận TFT.`
+      )
+    } finally {
+      setImportingMatches(false)
+      if (savedCount > 0) {
+        await refreshVaultState().catch(() => {})
+        await reload()
+      }
+    }
+  }
+
   return (
     <section className="surface-card" aria-labelledby="tft-practice-heading">
       <div className="card-header">
@@ -244,33 +354,213 @@ export function TftPracticeSection() {
             Luyện tập TFT
           </h2>
           <span className="brand-subtitle">
-            Ghi trận, soi lỗi lặp lại &amp; tạo Quest kỹ năng TFT
+            Ghi trận, nhập lịch sử đấu &amp; soi lỗi chiến thuật
           </span>
         </div>
-        {!isFormOpen ? (
-          <button
-            type="button"
-            className="selftest-action-btn"
-            onClick={openCreateForm}
-            disabled={loading || saving}
-          >
-            + Ghi trận TFT
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            onClick={() => {
-              resetForm()
-              setError(null)
-              setIsFormOpen(false)
-            }}
-            disabled={saving}
-          >
-            ← Danh sách
-          </button>
-        )}
+        <div className="tft-header-btn-group">
+          {!isFormOpen && (
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={() => {
+                setError(null)
+                setNotice(null)
+                setIsImportOpen((prev) => !prev)
+              }}
+              aria-expanded={isImportOpen}
+              disabled={loading || saving}
+            >
+              <UiIcon name="download" size={15} />
+              <span>Nhập lịch sử</span>
+            </button>
+          )}
+          {!isFormOpen ? (
+            <button
+              type="button"
+              className="selftest-action-btn"
+              onClick={() => {
+                setIsImportOpen(false)
+                openCreateForm()
+              }}
+              disabled={loading || saving}
+            >
+              + Ghi trận
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={() => {
+                resetForm()
+                setError(null)
+                setIsFormOpen(false)
+              }}
+              disabled={saving}
+            >
+              ← Danh sách
+            </button>
+          )}
+        </div>
       </div>
+
+      {isImportOpen && !isFormOpen && (
+        <div className="tft-import-panel" role="region" aria-label="Nhập lịch sử đấu TFT">
+          <div className="tft-import-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={importTab === 'paste'}
+              className="filter-chip"
+              aria-pressed={importTab === 'paste'}
+              onClick={() => {
+                setImportTab('paste')
+                setError(null)
+              }}
+            >
+              Dán nhanh (Offline · 0 Key)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={importTab === 'riot'}
+              className="filter-chip"
+              aria-pressed={importTab === 'riot'}
+              onClick={() => {
+                setImportTab('riot')
+                setError(null)
+              }}
+            >
+              Riot API (Qua Proxy)
+            </button>
+          </div>
+
+          {importTab === 'paste' ? (
+            <div className="tft-import-body">
+              <label className="form-field">
+                <span className="form-label">
+                  Dán mỗi dòng 1 trận (hoặc JSON lịch sử trận):
+                </span>
+                <textarea
+                  className="form-input task-notes"
+                  rows={3}
+                  placeholder={'Top 2 | Fast 8 Học Viện | xếp bài | Né khống chế tốt hơn\n#5 | Đấu Sĩ | eco | Roll hơi sớm ở 3-2'}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  disabled={importingMatches}
+                />
+              </label>
+              <button
+                type="button"
+                className="theme-toggle-btn"
+                onClick={handleParseQuickPaste}
+                disabled={!pasteText.trim() || importingMatches}
+              >
+                Phân tích &amp; Xem trước
+              </button>
+            </div>
+          ) : (
+            <div className="tft-import-body">
+              <p className="module-item-desc">
+                Bước 1: Lấy <strong>Development API Key</strong> miễn phí (hiệu lực 24h) tại{' '}
+                <strong>developer.riotgames.com</strong>. Bước 2: Chạy Worker cục bộ{' '}
+                <code>ai-gateway</code> rồi điền Riot ID &amp; Key (chỉ giữ trong RAM, không lưu ra đĩa).
+              </p>
+              <div className="tft-import-grid">
+                <label className="form-field">
+                  <span className="form-label">Riot ID (Tên#Tag)</span>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="VD: TenGame#VN2"
+                    value={riotIdInput}
+                    onChange={(e) => setRiotIdInput(e.target.value)}
+                    disabled={fetchingHistory || importingMatches}
+                  />
+                </label>
+                <label className="form-field">
+                  <span className="form-label">Máy chủ</span>
+                  <select
+                    className="form-input"
+                    value={riotRegion}
+                    onChange={(e) => setRiotRegion(e.target.value as TftImportRegion)}
+                    disabled={fetchingHistory || importingMatches}
+                  >
+                    {TFT_IMPORT_REGIONS.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="form-field">
+                <span className="form-label">Riot API Key (RAM-only · 24h)</span>
+                <input
+                  type="password"
+                  className="form-input"
+                  placeholder="RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  value={riotApiKey}
+                  onChange={(e) => setRiotApiKey(e.target.value)}
+                  disabled={fetchingHistory || importingMatches}
+                  autoComplete="off"
+                />
+              </label>
+              <label className="form-field">
+                <span className="form-label">Worker Proxy URL</span>
+                <input
+                  type="url"
+                  className="form-input"
+                  value={proxyUrl}
+                  onChange={(e) => setProxyUrl(e.target.value)}
+                  disabled={fetchingHistory || importingMatches}
+                />
+              </label>
+              <button
+                type="button"
+                className="selftest-action-btn"
+                onClick={() => void handleFetchRiotHistory()}
+                disabled={
+                  fetchingHistory ||
+                  importingMatches ||
+                  !riotIdInput.trim() ||
+                  !riotApiKey.trim()
+                }
+              >
+                {fetchingHistory ? 'Đang kéo trận từ Riot…' : 'Kéo 5 trận gần nhất'}
+              </button>
+            </div>
+          )}
+
+          {importPreview.length > 0 && (
+            <div className="tft-import-preview">
+              <strong className="form-label">
+                Xem trước ({importPreview.length} trận):
+              </strong>
+              <ul className="tft-import-preview-list">
+                {importPreview.map((item) => (
+                  <li key={item.sourceId} className="tft-import-preview-item">
+                    <span className="phase-tag">Top #{item.placement}</span>
+                    <span>{item.compPlayed}</span>
+                    <span className="module-item-desc">
+                      {getTftMistakeOption(item.mistakeCategory).label}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="selftest-action-btn"
+                onClick={() => void handleSaveImportedMatches()}
+                disabled={importingMatches}
+              >
+                {importingMatches
+                  ? 'Đang mã hóa vào Vault…'
+                  : `Lưu ${importPreview.length} trận vào Vault`}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Summary metrics */}
       <div className="tft-stats-grid" aria-label="Thống kê luyện tập TFT">
@@ -294,7 +584,7 @@ export function TftPracticeSection() {
           <span className="module-item-name">
             {stats.topMistakes[0]
               ? `Lỗi hay gặp nhất: ${stats.topMistakes[0].label} (${stats.topMistakes[0].count} trận)`
-              : 'Bắt đầu ghi 1 trận để MyLife xác định lỗi cần luyện'}
+              : 'Bắt đầu ghi 1 trận để tbe xác định lỗi cần luyện'}
           </span>
           <span className="module-item-desc">
             Tạo đề xuất Quest TFT ở trạng thái chờ duyệt — bạn tự quyết định chấp nhận để nhận XP nhánh Chiến thuật.

@@ -214,7 +214,7 @@ export function ProfileSection() {
             setNotice(null)
           }}
           disabled={isLoading || isSaving || profileLoadFailed}
-          placeholder="Tên bạn muốn dùng trong MyLife"
+          placeholder="Tên bạn muốn dùng trong tbe"
         />
       </label>
 

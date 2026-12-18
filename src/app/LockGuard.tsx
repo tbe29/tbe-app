@@ -127,7 +127,7 @@ export function LockGuard({ children }: { children: ReactNode }) {
       <div className="app-shell">
         <main className="lock-screen-container" aria-busy="true">
           <section className="surface-card lock-card">
-            <h1 className="brand-title">MyLife – Personal OS</h1>
+            <h1 className="brand-title">tbe – Personal OS</h1>
             <p className="card-description">
               Đang kiểm tra trạng thái bảo mật cục bộ...
             </p>
@@ -147,7 +147,7 @@ export function LockGuard({ children }: { children: ReactNode }) {
         <header className="app-header">
           <div className="brand-group">
             <div className="brand-title-row">
-              <h1 className="brand-title">MyLife</h1>
+              <h1 className="brand-title">tbe</h1>
               <span className="milestone-badge">Thiết lập Vault</span>
             </div>
             <p className="brand-subtitle">
@@ -259,7 +259,7 @@ export function LockGuard({ children }: { children: ReactNode }) {
         <header className="app-header">
           <div className="brand-group">
             <div className="brand-title-row">
-              <h1 className="brand-title">MyLife</h1>
+              <h1 className="brand-title">tbe</h1>
               <span className="milestone-badge">Đã khóa</span>
             </div>
             <p className="brand-subtitle">
@@ -275,7 +275,7 @@ export function LockGuard({ children }: { children: ReactNode }) {
           >
             <div className="card-header">
               <h2 id="vault-unlock-heading" className="card-title">
-                Mở Khóa MyLife Vault
+                Mở Khóa tbe Vault
               </h2>
               <span className="phase-tag">🔒 Đang bảo vệ</span>
             </div>
@@ -356,7 +356,7 @@ export function LockGuard({ children }: { children: ReactNode }) {
       {isDocumentHidden && (
         <div className="privacy-shield" aria-hidden="true">
           <div className="privacy-shield-content">
-            <span className="brand-title">MyLife – Personal OS</span>
+            <span className="brand-title">tbe – Personal OS</span>
             <span className="brand-subtitle">Màn hình đang được bảo vệ</span>
           </div>
         </div>

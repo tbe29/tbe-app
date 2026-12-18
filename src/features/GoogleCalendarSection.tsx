@@ -98,7 +98,7 @@ async function requestCalendarToken(clientId: string): Promise<{
       scope: 'https://www.googleapis.com/auth/calendar.events.owned.readonly',
       callback: (response) => {
         if (response.error || !response.access_token) {
-          finish(() => reject(new Error('Bạn chưa cấp quyền xem lịch Google cho MyLife.')))
+          finish(() => reject(new Error('Bạn chưa cấp quyền xem lịch Google cho tbe.')))
           return
         }
         finish(() => resolve({
@@ -462,7 +462,7 @@ export function GoogleCalendarSection({
 
       {!GOOGLE_CLIENT_ID && (
         <p className="pwa-note">
-          Chưa cấu hình kết nối Google. Sau khi tạo OAuth Client ID, MyLife mới
+          Chưa cấu hình kết nối Google. Sau khi tạo OAuth Client ID, tbe mới
           có thể yêu cầu quyền xem lịch.
         </p>
       )}

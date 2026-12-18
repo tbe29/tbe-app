@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useVault } from '../app/vaultContextInstance'
 import { useLocalClock } from '../hooks/useLocalClock'
-import type { AiProviderRuntimeStatus } from '../services/ai/aiContracts'
-import {
-  getAiHubControlSummary,
-  subscribeAiControlState,
-} from '../services/ai/aiControlStore'
 import type {
   GoalItem,
   HabitItem,
@@ -30,6 +25,7 @@ import {
   type SessionScoped,
 } from './homeUndoService'
 import { HomeUndoRejectedError, MutationConflictError } from './mutationGuard'
+import { TftAugmentMatchSection } from './quest/TftAugmentMatchSection'
 import { loadPersonalProfile } from './settings/profileService'
 import type { SettingsModuleId } from './settings/settingsConstants'
 import { listTasksWithEnvelopeMeta, updateTask } from './taskService'
@@ -98,11 +94,6 @@ export function DashboardSection({
   const [refreshTick, setRefreshTick] = useState(0)
   const [undoState, setUndoState] =
     useState<SessionScoped<HomeUndoPayload> | null>(null)
-  const [aiSummary, setAiSummary] = useState(() => getAiHubControlSummary())
-
-  useEffect(() => {
-    return subscribeAiControlState(() => setAiSummary(getAiHubControlSummary()))
-  }, [])
 
   const mountedRef = useRef(true)
   const undoTimerRef = useRef<number | null>(null)
@@ -775,11 +766,6 @@ export function DashboardSection({
       ? Math.round((completedMilestones / totalMilestones) * 100)
       : 0
 
-  const currentRevision = vaultMeta?.currentRevision ?? 0
-  const backedUpRevision = vaultMeta?.lastBackedUpRevision ?? 0
-  const pendingBackupCount = Math.max(0, currentRevision - backedUpRevision)
-  const hasPendingBackup = pendingBackupCount > 0
-
   const showHabitsCard =
     todayHabits.length > 0 ||
     undoBanner?.kind === 'habit' ||
@@ -836,76 +822,51 @@ export function DashboardSection({
           </p>
           <h2 id="dashboard-welcome-heading" className="dashboard-greeting">
             {profile?.displayName
-              ? `${getGreeting(now.getHours())}, ${profile.displayName}!`
-              : `${getGreeting(now.getHours())}!`}
+              ? `${getGreeting(now.getHours())}, ${profile.displayName}`
+              : getGreeting(now.getHours())}
           </h2>
         </div>
-        {profile?.avatarDataUrl ? (
-          <img
-            className="dashboard-avatar dashboard-avatar-sm"
-            src={profile.avatarDataUrl}
-            alt="Ảnh đại diện"
-          />
-        ) : (
-          <div
-            className="dashboard-avatar dashboard-avatar-sm dashboard-avatar-empty"
-            aria-hidden="true"
+      </section>
+
+      <section className="dashboard-wallets dashboard-wallets-single" aria-label="Ví tiết kiệm">
+        {walletBalances ? (
+          <button
+            type="button"
+            className="dashboard-wallet dashboard-wallet-savings dashboard-wallet-btn dashboard-wallet-full"
+            onClick={() => onOpenModule('finance')}
+            aria-label={`Mở Ví tiết kiệm — ${new Intl.NumberFormat('vi-VN').format(walletBalances.savings)} đồng`}
           >
-            {profile?.displayName.trim().slice(0, 1).toUpperCase() || 'M'}
-          </div>
+            <span className="dashboard-wallet-header">
+              <span>Ví tiết kiệm</span>
+              <span className="dashboard-wallet-arrow" aria-hidden="true">
+                →
+              </span>
+            </span>
+            <strong>
+              {new Intl.NumberFormat('vi-VN').format(walletBalances.savings)}₫
+            </strong>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="dashboard-wallet dashboard-wallet-savings dashboard-wallet-btn dashboard-wallet-full"
+            onClick={() => onOpenModule('finance')}
+          >
+            <span className="dashboard-wallet-header">
+              <span>Ví tiết kiệm</span>
+              <span className="dashboard-wallet-arrow" aria-hidden="true">
+                Bắt đầu tích lũy →
+              </span>
+            </span>
+            <strong>0₫</strong>
+          </button>
         )}
       </section>
 
-      <section className="dashboard-wallets" aria-label="Số dư hai ví">
-        {walletBalances ? (
-          <>
-            <button
-              type="button"
-              className="dashboard-wallet dashboard-wallet-living dashboard-wallet-btn"
-              onClick={() => onOpenModule('finance')}
-              aria-label={`Mở Tài chính — Ví sinh hoạt ${new Intl.NumberFormat('vi-VN').format(walletBalances.living)} đồng`}
-            >
-              <span className="dashboard-wallet-header">
-                <span>Ví sinh hoạt</span>
-                <span className="dashboard-wallet-arrow" aria-hidden="true">
-                  →
-                </span>
-              </span>
-              <strong>
-                {new Intl.NumberFormat('vi-VN').format(walletBalances.living)}₫
-              </strong>
-            </button>
-            <button
-              type="button"
-              className="dashboard-wallet dashboard-wallet-savings dashboard-wallet-btn"
-              onClick={() => onOpenModule('finance')}
-              aria-label={`Mở Tài chính — Ví tiết kiệm ${new Intl.NumberFormat('vi-VN').format(walletBalances.savings)} đồng`}
-            >
-              <span className="dashboard-wallet-header">
-                <span>Ví tiết kiệm</span>
-                <span className="dashboard-wallet-arrow" aria-hidden="true">
-                  →
-                </span>
-              </span>
-              <strong>
-                {new Intl.NumberFormat('vi-VN').format(walletBalances.savings)}₫
-              </strong>
-            </button>
-          </>
-        ) : (
-          <article className="dashboard-wallet-empty">
-            <span>Hai ví Finance</span>
-            <span>Chưa thiết lập số dư</span>
-            <button
-              type="button"
-              className="dashboard-link-btn"
-              onClick={() => onOpenModule('finance')}
-            >
-              Thiết lập trong Tài chính →
-            </button>
-          </article>
-        )}
-      </section>
+      <TftAugmentMatchSection
+        onOpenModule={onOpenModule}
+        onVaultMutated={() => setRefreshTick((tick) => tick + 1)}
+      />
 
       {showHabitsCard && (
         <section
@@ -1193,78 +1154,6 @@ export function DashboardSection({
               <span style={{ width: `${milestonePercent}%` }} />
             </div>
           )}
-        </section>
-      )}
-
-      <section className="surface-card" aria-labelledby="dashboard-ai-heading">
-        <div className="card-header">
-          <h2 id="dashboard-ai-heading" className="card-title">
-            Trợ lý AI &amp; Quest
-          </h2>
-          <span className="phase-tag">
-            {(
-              {
-                deterministic_engine: 'Engine Cục bộ · 0₫',
-                mock_provider: 'Mock Sandbox · 0₫',
-                gemini_configured_inactive: 'Gemini Chưa kích hoạt',
-                gemini_active: 'Gemini Active',
-                provider_unavailable: 'Emergency Stop / Ngắt',
-              } satisfies Record<AiProviderRuntimeStatus, string>
-            )[aiSummary.providerStatus]}
-          </span>
-        </div>
-        <p className="module-item-desc">
-          Ngân sách AI cục bộ: {aiSummary.costSummary.localEstimatedSpentVnd.toLocaleString('vi-VN')}₫ /{' '}
-          {aiSummary.costSummary.monthlyHardCapVnd.toLocaleString('vi-VN')}₫ · Lịch:{' '}
-          {calendarConnected ? (calendarNeedsUpdate ? 'Bản chụp ngoại tuyến' : 'Đã kết nối') : 'Chưa kết nối'}
-        </p>
-        <div className="dashboard-ai-actions">
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            onClick={() => onOpenModule('quests')}
-          >
-            Đề xuất Quest →
-          </button>
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            onClick={() => onOpenModule('rpg')}
-          >
-            Hồ sơ RPG →
-          </button>
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            onClick={() => onOpenModule('ai-center')}
-          >
-            Trung tâm AI →
-          </button>
-        </div>
-      </section>
-
-      {hasPendingBackup && (
-        <section
-          className="surface-card dashboard-backup-reminder"
-          aria-labelledby="dashboard-backup-heading"
-        >
-          <div className="dashboard-backup-row">
-            <div className="dashboard-backup-copy">
-              <h2 id="dashboard-backup-heading" className="card-title">
-                Có thay đổi chưa sao lưu
-              </h2>
-              <span className="module-item-desc">
-                {pendingBackupCount} thay đổi chưa sao lưu
-              </span>
-            </div>
-            <button
-              type="button"
-              className="dashboard-link-btn"
-              onClick={() => onOpenModule('backup-restore')}
-            >
-              Sao lưu ngay →
-            </button>
-          </div>
         </section>
       )}
     </>

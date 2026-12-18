@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useVault } from '../../app/vaultContextInstance'
+import { TacticianTierGem } from '../../components/TftVisualIcons'
+import {
+  getTacticianTier,
+  type TacticianTierId,
+} from '../../components/tacticianTier'
 import type {
   CharacterAccentFrame,
   CharacterAvatarConfig,
@@ -579,6 +584,34 @@ function RpgDashboardContent() {
             <span>
               Quest xác minh: <strong>{projection.completedQuestCount}</strong>
             </span>
+          </div>
+
+          <div className="rpg-tactician-ladder" aria-label="Thang bậc Linh Thú TFT">
+            {(
+              [
+                { id: 'standard', label: 'Standard', min: 'Lv.1+' },
+                { id: 'legendary', label: 'Legendary', min: 'Lv.5+' },
+                { id: 'mythic', label: 'Mythic', min: 'Lv.10+' },
+                { id: 'prestige', label: 'Prestige', min: 'Lv.20+' },
+              ] as Array<{ id: TacticianTierId; label: string; min: string }>
+            ).map((step) => {
+              const currentTier = getTacticianTier(overall.overallLevel).id
+              const isCurrent = currentTier === step.id
+              return (
+                <div
+                  key={step.id}
+                  className={
+                    isCurrent
+                      ? 'rpg-ladder-step rpg-ladder-step-active'
+                      : 'rpg-ladder-step'
+                  }
+                >
+                  <TacticianTierGem tier={step.id} size={22} />
+                  <strong>{step.label}</strong>
+                  <span>{step.min}</span>
+                </div>
+              )
+            })}
           </div>
         </div>
 

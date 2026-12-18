@@ -32,7 +32,7 @@ export function VaultPassphraseSection() {
         </h2>
       </div>
       <p className="card-description">
-        MyLife sẽ xác thực mật khẩu hiện tại, mã hóa lại dữ liệu đang lưu bằng
+        tbe sẽ xác thực mật khẩu hiện tại, mã hóa lại dữ liệu đang lưu bằng
         mật khẩu mới và chỉ chuyển sang Vault mới khi toàn bộ thao tác thành
         công. Tệp sao lưu đã xuất dùng mật khẩu sao lưu riêng nên không bị đổi.
       </p>
