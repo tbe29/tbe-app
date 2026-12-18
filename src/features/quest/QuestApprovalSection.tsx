@@ -49,6 +49,11 @@ import {
   computeTftPracticeStats,
   listTftMatchReviewsWithEnvelopeMeta,
 } from '../tft/tftService'
+import { QuestAugmentPicker } from './QuestAugmentPicker'
+import {
+  selectQuestAugmentAndAccept,
+  type QuestAugmentCard,
+} from './questAugmentService'
 import {
   previewQuestIntelligencePipeline,
   runAndStageQuestIntelligencePipeline,
@@ -124,6 +129,7 @@ export function QuestApprovalSection() {
   const [reasonCodeChoice, setReasonCodeChoice] = useState<'' | QuestFeedbackReasonCode>('')
 
   const [busyRecordId, setBusyRecordId] = useState<string | null>(null)
+  const [selectingAugmentId, setSelectingAugmentId] = useState<string | null>(null)
   const [plannerFocus, setPlannerFocus] = useState<'auto' | 'study' | 'tft' | 'life'>('auto')
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -723,6 +729,30 @@ export function QuestApprovalSection() {
     )
   }
 
+  const handleSelectAugmentCard = async (card: QuestAugmentCard): Promise<boolean> => {
+    setSelectingAugmentId(card.optionId)
+    let succeeded = false
+    try {
+      await runVaultAction(
+        `augment:${card.optionId}`,
+        undefined,
+        async ({ vaultKey: key, expectedGeneration }) => {
+          const result = await selectQuestAugmentAndAccept({
+            vaultKey: key,
+            repository,
+            card,
+            expectedGeneration,
+          })
+          succeeded = true
+          return `Đã nhận ${card.tierLabel} “${result.quest.title}” và tạo Task liên kết (0 XP cho tới khi bạn xác nhận hoàn thành).`
+        }
+      )
+      return succeeded
+    } finally {
+      setSelectingAugmentId(null)
+    }
+  }
+
   const pendingProposals = proposals.filter(
     (p) => p.status === 'pending_approval' || p.status === 'edited'
   )
@@ -818,6 +848,12 @@ export function QuestApprovalSection() {
           </div>
         )}
       </div>
+
+      <QuestAugmentPicker
+        busy={isLoading || busyRecordId !== null}
+        selectingOptionId={selectingAugmentId}
+        onSelectAugment={handleSelectAugmentCard}
+      />
 
       {intelligencePreview && (
         <details className="vault-info-banner coach-panel" style={{ marginBottom: '0.75rem' }}>

@@ -1214,10 +1214,9 @@ export function DashboardSection({
           </span>
         </div>
         <p className="module-item-desc">
-          Ước lượng cục bộ (UX · 1 thiết bị): {aiSummary.costSummary.localEstimatedSpentVnd.toLocaleString('vi-VN')}₫ /{' '}
-          {aiSummary.costSummary.monthlyHardCapVnd.toLocaleString('vi-VN')}₫ · Server Gateway:{' '}
-          {aiSummary.costSummary.authoritativeServerConnected ? 'Đã kết nối' : 'Chưa kết nối'} · Lịch:{' '}
-          {calendarConnected ? (calendarNeedsUpdate ? 'Cần cập nhật' : 'Đã kết nối') : 'Chưa kết nối'}
+          Ngân sách AI cục bộ: {aiSummary.costSummary.localEstimatedSpentVnd.toLocaleString('vi-VN')}₫ /{' '}
+          {aiSummary.costSummary.monthlyHardCapVnd.toLocaleString('vi-VN')}₫ · Lịch:{' '}
+          {calendarConnected ? (calendarNeedsUpdate ? 'Bản chụp ngoại tuyến' : 'Đã kết nối') : 'Chưa kết nối'}
         </p>
         <div className="dashboard-ai-actions">
           <button

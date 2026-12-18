@@ -77,6 +77,11 @@
   --warning-border: rgba(217, 119, 6, 0.4);
   --income-text: #047857;
   --savings-text: #0e7490;
+  --rpg-gold: #b45309;
+  --rpg-gold-soft: rgba(217, 119, 6, 0.14);
+  --rpg-cyan: #0e7490;
+  --rpg-cyan-soft: rgba(14, 116, 144, 0.14);
+  --header-glass: rgba(255, 255, 255, 0.88);
 
   color-scheme: light;
 }
@@ -118,6 +123,11 @@
     --warning-border: rgba(251, 191, 36, 0.38);
     --income-text: #6ee7b7;
     --savings-text: #67e8f9;
+    --rpg-gold: #f6d990;
+    --rpg-gold-soft: rgba(246, 217, 144, 0.16);
+    --rpg-cyan: #7dd3fc;
+    --rpg-cyan-soft: rgba(75, 197, 213, 0.16);
+    --header-glass: rgba(25, 26, 43, 0.86);
 
     color-scheme: dark;
   }
@@ -159,6 +169,11 @@
   --warning-border: rgba(251, 191, 36, 0.38);
   --income-text: #6ee7b7;
   --savings-text: #67e8f9;
+  --rpg-gold: #f6d990;
+  --rpg-gold-soft: rgba(246, 217, 144, 0.16);
+  --rpg-cyan: #7dd3fc;
+  --rpg-cyan-soft: rgba(75, 197, 213, 0.16);
+  --header-glass: rgba(25, 26, 43, 0.86);
 
   color-scheme: dark;
 }
