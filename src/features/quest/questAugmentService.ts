@@ -40,12 +40,7 @@ import { listHabitsWithEnvelopeMeta } from '../habitService'
 import { assertProvidedExpectedGeneration } from '../mutationGuard'
 import { listStudyNotesWithEnvelopeMeta } from '../studyNoteService'
 import { listTasksWithEnvelopeMeta } from '../taskService'
-import {
-  computeTftPracticeStats,
-  getTftMistakeOption,
-  listTftMatchReviewsWithEnvelopeMeta,
-  TFT_MISTAKE_OPTIONS,
-} from '../tft/tftService'
+import { listTftMatchReviewsWithEnvelopeMeta } from '../tft/tftService'
 import { acceptQuestProposalRecord } from './questApprovalService'
 import {
   completeQuestRecord,
@@ -470,321 +465,612 @@ interface AugmentBlueprint {
   readonly groundedTag?: string
 }
 
-/** Sinh đúng 6 phương án (3 hiển thị + 3 dự phòng Đổi lại) cho Học tập cùng 1 bậc & đúng môn/thời lượng. */
+/** Sinh đúng 6 phương án Học tập gọn gàng, tự nhiên theo đúng bậc Bạc / Vàng / Kim Cương. */
 function buildStudyPoolForTier(
   tier: QuestAugmentTier,
   context: QuestAugmentVaultContext,
   focus?: AugmentRoundFocus
 ): readonly AugmentBlueprint[] {
-  const topNote = context.studyNotes[0]
-  const secondNote = context.studyNotes[1]
-  const chosenSubject =
-    focus?.studySubject?.trim() || topNote?.subject?.trim() || 'Môn trọng tâm'
-  const secondarySubject =
-    focus?.studySubject?.trim() || secondNote?.subject?.trim() || chosenSubject
-  const customMin =
+  const explicitSubject = focus?.studySubject?.trim() || ''
+  const noteSubject = context.studyNotes[0]?.subject?.trim() || ''
+  const subject = explicitSubject || noteSubject
+  const withSubject = (base: string) => (subject ? `${base} · ${subject}` : base)
+  const mins =
     focus?.studyMinutes && focus.studyMinutes >= 10 && focus.studyMinutes <= 120
       ? Math.round(focus.studyMinutes)
       : QUEST_AUGMENT_TIER_META[tier].estMinutes
-  const tierLabel = QUEST_AUGMENT_TIER_META[tier].shortLabel
-  const intensityWord =
-    tier === 'silver' ? 'Nhịp khởi động' : tier === 'gold' ? 'Tập trung sâu' : 'Thử thách chuyên sâu'
+
+  if (tier === 'silver') {
+    return [
+      {
+        variantKey: 'study_silver_1',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Đọc & ghi ý chính ${mins} phút`),
+        description: `Đọc 1 phần kiến thức trong ${mins} phút và note lại 3 ý quan trọng nhất.`,
+        acceptanceCriteria: [`Hoàn thành ${mins} phút đọc & ghi 3 ý chính`],
+        reason: 'Lõi Bạc Học tập nhẹ nhàng, dễ bắt nhịp ngay.',
+      },
+      {
+        variantKey: 'study_silver_2',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Ôn nhanh ghi chú cũ (${mins}p)`),
+        description: `Lướt lại ghi chú hoặc flashcard trong ${mins} phút để giữ trí nhớ sắc bén.`,
+        acceptanceCriteria: [`Ôn qua kiến thức cũ trọn vẹn ${mins} phút`],
+        reason: 'Nhắc lại ngắn giúp nhớ lâu mà không gây áp lực.',
+      },
+      {
+        variantKey: 'study_silver_3',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Xem 1 bài giảng ngắn (${mins}p)`),
+        description: `Xem trọn 1 video bài giảng ngắn và tóm tắt 1 điều áp dụng được.`,
+        acceptanceCriteria: ['Xem trọn bài giảng & note lại ý cốt lõi'],
+        reason: 'Khởi động nhẹ bằng nội dung trực quan, dễ tiếp thu.',
+      },
+      {
+        variantKey: 'study_silver_4',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Học 10 khái niệm mới (${mins}p)`),
+        description: `Ghi nhớ và tự nhắc lại 10 từ khóa hoặc công thức mới trong ${mins} phút.`,
+        acceptanceCriteria: ['Nắm chắc và tự nhắc lại đủ 10 mục mới'],
+        reason: 'Mục tiêu rõ ràng, dễ hoàn thành trong 1 phiên ngắn.',
+      },
+      {
+        variantKey: 'study_silver_5',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Tóm tắt 1 mục bài ngắn (${mins}p)`),
+        description: `Viết tóm tắt thật gọn 1 phần kiến thức bằng chính cách hiểu của bạn.`,
+        acceptanceCriteria: ['Viết xong bản tóm tắt ngắn cho 1 mục bài'],
+        reason: 'Viết lại bằng lời của mình giúp hiểu sâu ngay lập tức.',
+      },
+      {
+        variantKey: 'study_silver_6',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Làm 5 câu luyện tập nhanh (${mins}p)`),
+        description: `Giải nhanh 5 câu hỏi hoặc bài tập nhỏ để kiểm tra mức độ hiểu bài.`,
+        acceptanceCriteria: ['Hoàn thành 5 câu luyện tập và xem lại đáp án'],
+        reason: 'Thực hành ngắn giúp phát hiện ngay phần còn mơ hồ.',
+      },
+    ]
+  }
+
+  if (tier === 'gold') {
+    return [
+      {
+        variantKey: 'study_gold_1',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Phiên học tập trung ${mins} phút`),
+        description: `Tắt thông báo, học liên tục ${mins} phút và hoàn tất trọn 1 bài học.`,
+        acceptanceCriteria: [
+          `Học liên tục ${mins} phút không xao nhãng`,
+          'Ghi nhanh 3 điểm cần nhớ sau phiên học',
+        ],
+        reason: 'Lõi Vàng Học tập xây nhịp tập trung ổn định mỗi ngày.',
+      },
+      {
+        variantKey: 'study_gold_2',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Thực hành bài tập ${mins} phút`),
+        description: `Dành ${mins} phút làm bài tập thực chiến và tự kiểm tra lại lỗi sai.`,
+        acceptanceCriteria: [
+          `Làm trọn bộ bài tập trong ${mins} phút`,
+          'Đánh dấu chỗ dễ sai để lần sau tránh lặp lại',
+        ],
+        reason: 'Làm bài tập trực tiếp tạo tiến bộ rõ rệt hơn đọc lướt.',
+      },
+      {
+        variantKey: 'study_gold_3',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Hệ thống hóa 1 chương bài (${mins}p)`),
+        description: `Gom toàn bộ ý chính của 1 chương thành sơ đồ hoặc dàn ý mạch lạc.`,
+        acceptanceCriteria: ['Hoàn thiện dàn ý hoặc sơ đồ tóm tắt cho 1 chương'],
+        reason: 'Biến kiến thức rời rạc thành hệ thống dễ tra cứu.',
+      },
+      {
+        variantKey: 'study_gold_4',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Tự kiểm tra không nhìn tài liệu (${mins}p)`),
+        description: `Gấp sách lại, tự trình bày hoặc làm test ngắn để kiểm chứng kiến thức.`,
+        acceptanceCriteria: ['Tự trả lời không mở tài liệu và bổ sung chỗ còn thiếu'],
+        reason: 'Active recall giúp ghi nhớ sâu gấp đôi cách đọc thụ động.',
+      },
+      {
+        variantKey: 'study_gold_5',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Gỡ dứt điểm 1 phần khó (${mins}p)`),
+        description: `Chọn đúng 1 điểm kiến thức hay vướng nhất và xử lý gọn trong ${mins} phút.`,
+        acceptanceCriteria: ['Hiểu rõ phần khó đã chọn và viết lại 1 ví dụ chuẩn'],
+        reason: 'Vá đúng lỗ hổng lớn giúp bật trình nhanh nhất.',
+      },
+      {
+        variantKey: 'study_gold_6',
+        category: 'study',
+        estMinutes: mins,
+        title: withSubject(`Học mới & áp dụng thực tế (${mins}p)`),
+        description: `Học 1 kỹ năng hoặc chủ đề mới rồi làm ngay 1 ví dụ nhỏ ứng dụng.`,
+        acceptanceCriteria: ['Hoàn thành 1 ví dụ thực hành áp dụng kiến thức vừa học'],
+        reason: 'Gắn lý thuyết với thực hành ngay giúp nhớ tự nhiên.',
+      },
+    ]
+  }
 
   return [
     {
-      variantKey: `study_${tier}_1`,
+      variantKey: 'study_prismatic_1',
       category: 'study',
-      estMinutes: customMin,
-      groundedTag: chosenSubject,
-      title: `Học ${chosenSubject} ${customMin}p: Tóm tắt ý cốt lõi`,
-      description: `${intensityWord} môn ${chosenSubject} trong ${customMin} phút và đúc kết lại ít nhất 3 điểm trọng tâm bằng lời của bạn.`,
+      estMinutes: mins,
+      title: withSubject(`Phiên học sâu ${mins} phút không gián đoạn`),
+      description: `Hoàn thành trọn vẹn ${mins} phút tập trung tuyệt đối, không chạm điện thoại.`,
       acceptanceCriteria: [
-        `Tập trung trọn vẹn ${customMin} phút cho ${chosenSubject} không xao nhãng`,
-        `Ghi ít nhất 3 ý cốt lõi môn ${chosenSubject} vào Ghi chú học tập`,
+        `Giữ trọn ${mins} phút tập trung sâu liên tục`,
+        'Tổng kết rõ thành quả đạt được sau phiên',
       ],
-      reason: `Lõi ${tierLabel} Học tập thiết kế đúng theo môn ${chosenSubject} (${customMin}p).`,
+      reason: 'Lõi Kim Cương Học tập rèn sức bền tập trung ở cường độ cao.',
     },
     {
-      variantKey: `study_${tier}_2`,
+      variantKey: 'study_prismatic_2',
       category: 'study',
-      estMinutes: customMin,
-      groundedTag: chosenSubject,
-      title: `Thực hành ${chosenSubject} ${customMin}p: Tự kiểm tra chủ động`,
-      description: `Dành ${customMin} phút làm bài tập hoặc tự đặt câu hỏi active recall về ${chosenSubject}, đánh dấu chỗ còn ngập ngừng.`,
+      estMinutes: mins,
+      title: withSubject(`Giải trọn 1 đề / bài lớn (${mins}p)`),
+      description: `Bấm giờ làm hoàn chỉnh 1 đề thi thử hoặc bài thực hành lớn rồi tự chấm.`,
       acceptanceCriteria: [
-        `Hoàn thành trọn ${customMin} phút luyện tập chủ động ${chosenSubject}`,
-        'Đánh dấu lại ít nhất 2 điểm cần ôn lại vào ghi chú',
+        'Hoàn thành toàn bộ bài làm đúng thời gian bấm giờ',
+        'Chấm lại và rút ra ít nhất 2 lỗi cần sửa',
       ],
-      reason: `Active recall trong ${customMin}p giúp ghi nhớ ${chosenSubject} sâu gấp đôi đọc lướt.`,
+      reason: 'Thi thử áp lực thật giúp kiểm chứng đúng năng lực.',
     },
     {
-      variantKey: `study_${tier}_3`,
+      variantKey: 'study_prismatic_3',
       category: 'study',
-      estMinutes: customMin,
-      groundedTag: secondarySubject,
-      title: `Luyện sâu ${secondarySubject} ${customMin}p: Vá lỗ hổng khó`,
-      description: `Chọn đúng 1 phần kiến thức khó nhất của ${secondarySubject}, xử lý dứt điểm trong ${customMin} phút kèm ví dụ minh họa.`,
+      estMinutes: mins,
+      title: withSubject(`Chinh phục 1 chuyên đề lớn (${mins}p)`),
+      description: `Đào sâu trọn 1 chuyên đề trọng tâm từ lý thuyết đến bài tập ứng dụng.`,
       acceptanceCriteria: [
-        `Giải quyết rõ 1 chủ đề khó trong ${secondarySubject} (${customMin}p)`,
-        'Viết lại 1 ví dụ minh họa chuẩn chỉnh bằng lời của bạn',
-        ...(tier === 'prismatic' ? ['Kiểm tra lại toàn bộ không nhìn tài liệu'] : []),
+        'Nắm trọn khung lý thuyết và ví dụ của chuyên đề',
+        'Tự kiểm tra lại không cần mở tài liệu',
       ],
-      reason: `Đánh thẳng vào phần khó của ${secondarySubject} tạo tiến bộ rõ rệt nhất.`,
+      reason: 'Xử lý trọn vẹn 1 mảng kiến thức lớn tạo bước nhảy rõ rệt.',
     },
     {
-      variantKey: `study_${tier}_4`,
+      variantKey: 'study_prismatic_4',
       category: 'study',
-      estMinutes: customMin,
-      groundedTag: chosenSubject,
-      title: `Flashcard & Ghi nhớ ${chosenSubject} (${customMin}p)`,
-      description: `Ôn tập nhanh từ vựng, công thức hoặc khái niệm then chốt của ${chosenSubject} trong ${customMin} phút liên tục.`,
-      acceptanceCriteria: [
-        `Ôn qua ít nhất 10 mục kiến thức/từ khóa môn ${chosenSubject}`,
-        'Tự nhắc lại không nhìn tài liệu các mục hay quên nhất',
-      ],
-      reason: `Ôn ngắn lặp lại ngắt quãng giúp giữ vững phong độ ${chosenSubject} mỗi ngày.`,
+      estMinutes: mins,
+      title: withSubject(`2 phiên học sâu nối tiếp (${mins}p)`),
+      description: `Giữ kỷ luật hoàn thành 2 khối học sâu liên tiếp cho mục tiêu quan trọng nhất.`,
+      acceptanceCriteria: ['Hoàn tất đủ 2 khối tập trung và ghi chú tổng kết'],
+      reason: 'Kỷ luật cường độ cao giúp bứt phá khối lượng bài khó.',
     },
     {
-      variantKey: `study_${tier}_5`,
+      variantKey: 'study_prismatic_5',
       category: 'study',
-      estMinutes: customMin,
-      groundedTag: chosenSubject,
-      title: `Sơ đồ hóa ${chosenSubject} trong ${customMin}p`,
-      description: `Hệ thống lại toàn bộ chương/bài đang học của ${chosenSubject} thành khung logic rõ ràng trong ${customMin} phút.`,
-      acceptanceCriteria: [
-        `Lập khung tóm tắt có cấu trúc cho phần đang học của ${chosenSubject}`,
-        'Ghi chú 1 câu hỏi mở cần tìm hiểu ở phiên tiếp theo',
-      ],
-      reason: 'Biến kiến thức rời rạc thành hệ thống mạch lạc dễ tra cứu.',
+      estMinutes: mins,
+      title: withSubject(`Ôn tổng hợp & tự chấm điểm (${mins}p)`),
+      description: `Rà soát kiến thức nhiều chương cùng lúc và vá sạch các phần còn yếu.`,
+      acceptanceCriteria: ['Tổng kiểm tra nhiều chương và ghi rõ phần đã khắc phục'],
+      reason: 'Kết nối toàn cảnh giúp vững vàng trước kỳ kiểm tra.',
     },
     {
-      variantKey: `study_${tier}_6`,
+      variantKey: 'study_prismatic_6',
       category: 'study',
-      estMinutes: customMin,
-      groundedTag: chosenSubject,
-      title: `Phiên tập trung ${customMin}p: Giải đề / Ứng dụng ${chosenSubject}`,
-      description: `Bấm giờ ${customMin} phút giải bài tập thực chiến cho ${chosenSubject}, tự chấm và rút ra quy tắc tránh sai lặp lại.`,
-      acceptanceCriteria: [
-        `Bấm giờ làm trọn ${customMin} phút không kiểm tra đáp án giữa chừng`,
-        'Tổng kết ít nhất 1 lỗi cần tránh vào Ghi chú học tập',
-      ],
-      reason: `Áp dụng thực chiến ${chosenSubject} giúp kiểm chứng năng lực thật.`,
+      estMinutes: mins,
+      title: withSubject(`Hoàn thiện 1 sản phẩm học tập (${mins}p)`),
+      description: `Dùng kiến thức đã học để dựng xong 1 bài mẫu, trang code hoặc bản trình bày hoàn chỉnh.`,
+      acceptanceCriteria: ['Hoàn thành 1 sản phẩm thực tế có thể xem lại được'],
+      reason: 'Tạo ra đầu ra thật là cách học hiệu quả nhất.',
     },
   ]
 }
 
-/** Sinh đúng 6 phương án TFT cùng 1 bậc dựa trên lỗi hay gặp hoặc mục tiêu luyện đã chọn. */
+/**
+ * Sinh đúng 6 phương án TFT chia chuẩn độ khó theo bậc:
+ * - Bạc (Dễ): Xem video meta 30p, xem giải đấu, đọc bảng đội hình/đồ/lõi.
+ * - Vàng (Vừa): Chơi 2 game tập trung, đánh bài Flex, thực chiến giữ eco/Top 4.
+ * - Kim Cương (Khó): 3 trận Top 1, leo lên 1 bậc rank mới, chuỗi 3 trận Top 4+.
+ */
 function buildTftPoolForTier(
   tier: QuestAugmentTier,
-  context: QuestAugmentVaultContext,
-  focus?: AugmentRoundFocus
+  _context: QuestAugmentVaultContext,
+  _focus?: AugmentRoundFocus
 ): readonly AugmentBlueprint[] {
-  const stats = computeTftPracticeStats(context.tftMatches)
-  const chosenMistake =
-    focus?.tftMistake && focus.tftMistake !== 'all'
-      ? getTftMistakeOption(focus.tftMistake)
-      : stats.topMistakes[0]
-        ? getTftMistakeOption(stats.topMistakes[0].category)
-        : TFT_MISTAKE_OPTIONS[0]
-  const altMistake =
-    TFT_MISTAKE_OPTIONS.find((m) => m.id !== chosenMistake.id) ?? TFT_MISTAKE_OPTIONS[1]
-  const thirdMistake =
-    TFT_MISTAKE_OPTIONS.find((m) => m.id !== chosenMistake.id && m.id !== altMistake.id) ??
-    TFT_MISTAKE_OPTIONS[2]
-  const recentComp = context.tftMatches[0]?.compPlayed || 'bài khung chủ lực'
-  const mins = QUEST_AUGMENT_TIER_META[tier].estMinutes
-  const matchTarget = tier === 'prismatic' ? '2 trận' : '1 trận'
+  void _context
+  void _focus
+
+  if (tier === 'silver') {
+    return [
+      {
+        variantKey: 'tft_silver_1',
+        category: 'tft',
+        estMinutes: 30,
+        title: 'Xem video phân tích meta 30 phút',
+        description: 'Xem 1 video phân tích meta mới để nắm đội hình mạnh và cách vận hành.',
+        acceptanceCriteria: ['Xem đủ 30 phút video meta bản hiện tại'],
+        reason: 'Lõi Bạc TFT nhẹ nhàng: cập nhật meta nhanh trước khi vào trận.',
+      },
+      {
+        variantKey: 'tft_silver_2',
+        category: 'tft',
+        estMinutes: 30,
+        title: 'Xem 1 ván giải đấu TFT',
+        description: 'Theo dõi 1 ván đấu giải hoặc cao thủ để học nhịp lên cấp và xoay bài.',
+        acceptanceCriteria: ['Xem trọn 1 ván đấu giải và chú ý cách họ giữ máu'],
+        reason: 'Xem cao thủ đánh giúp nâng tư duy chọn lõi và sắp xếp đội hình.',
+      },
+      {
+        variantKey: 'tft_silver_3',
+        category: 'tft',
+        estMinutes: 20,
+        title: 'Xem nhanh bảng đội hình & đồ chuẩn',
+        description: 'Lướt nhanh tier list hiện tại và chọn sẵn 2 bài khung dễ vào Top 4.',
+        acceptanceCriteria: ['Nắm 2 đội hình meta kèm 3 món đồ chủ lực'],
+        reason: 'Thuộc sẵn 2 bài tủ giúp vào trận không bị lúng túng.',
+      },
+      {
+        variantKey: 'tft_silver_4',
+        category: 'tft',
+        estMinutes: 25,
+        title: 'Xem VOD cách xoay bài Stage 4',
+        description: 'Xem 1 đoạn VOD tập trung giai đoạn roll cấp 8 và chốt khung cuối trận.',
+        acceptanceCriteria: ['Xem trọn đoạn VOD Stage 4 và cách chọn tướng gánh đồ'],
+        reason: 'Stage 4 là vòng quyết định thứ hạng quan trọng nhất trong TFT.',
+      },
+      {
+        variantKey: 'tft_silver_5',
+        category: 'tft',
+        estMinutes: 20,
+        title: 'Ôn cách ghép đồ giữ máu đầu game',
+        description: 'Xem nhanh nhóm trang bị đa dụng có thể ghép sớm ở Stage 2 để giữ chuỗi.',
+        acceptanceCriteria: ['Ghi nhớ 3 món đồ đa dụng ghép sớm đầu trận'],
+        reason: 'Slam đồ sớm giúp tiết kiệm rất nhiều máu ở đầu game.',
+      },
+      {
+        variantKey: 'tft_silver_6',
+        category: 'tft',
+        estMinutes: 20,
+        title: 'Xem phân tích Lõi nâng cấp bản mới',
+        description: 'Tìm hiểu nhanh nhóm Lõi Bạc, Vàng, Kim Cương đang mạnh ở bản hiện tại.',
+        acceptanceCriteria: ['Nắm được nhóm Lõi kinh tế & giao tranh nên ưu tiên'],
+        reason: 'Chọn đúng Lõi giúp tăng mạnh tỷ lệ vào Top 4.',
+      },
+    ]
+  }
+
+  if (tier === 'gold') {
+    return [
+      {
+        variantKey: 'tft_gold_1',
+        category: 'tft',
+        estMinutes: 60,
+        title: 'Chơi 2 trận TFT tập trung',
+        description: 'Đánh trọn 2 trận xếp hạng nghiêm túc, tập trung từng vòng không bỏ ngang.',
+        acceptanceCriteria: [
+          'Hoàn thành đủ 2 trận TFT nghiêm túc',
+          'Ghi nhanh hạng trận vào Luyện tập TFT',
+        ],
+        reason: 'Lõi Vàng TFT tập trung vào thực chiến vừa sức và giữ kỷ luật.',
+      },
+      {
+        variantKey: 'tft_gold_2',
+        category: 'tft',
+        estMinutes: 60,
+        title: 'Chơi 2 trận giữ nhịp kinh tế chuẩn',
+        description: 'Đánh 2 trận chú trọng giữ mốc vàng lợi tức 50 và lên cấp đúng vòng.',
+        acceptanceCriteria: ['Đánh xong 2 trận giữ tốt mốc vàng đầu và giữa trận'],
+        reason: 'Kinh tế vững giúp roll khung 4–5 tiền ổn định hơn.',
+      },
+      {
+        variantKey: 'tft_gold_3',
+        category: 'tft',
+        estMinutes: 35,
+        title: 'Chơi 1 trận đánh bài Flex tự do',
+        description: 'Đánh 1 trận linh hoạt theo mảnh đồ và Lõi ra ở 2-1, không ép cứng bài.',
+        acceptanceCriteria: ['Hoàn thành 1 trận chơi Flex theo đồ tự nhiên'],
+        reason: 'Đánh Flex giúp tránh bị tranh bài và tận dụng tối đa Lõi đẹp.',
+      },
+      {
+        variantKey: 'tft_gold_4',
+        category: 'tft',
+        estMinutes: 65,
+        title: 'Đánh 2 trận vào Top 4 ít nhất 1 lần',
+        description: 'Thực chiến 2 trận xếp hạng và cán đích Top 4 tối thiểu 1 trận.',
+        acceptanceCriteria: [
+          'Chơi đủ 2 trận xếp hạng',
+          'Đạt ít nhất 1 trận Top 4 trở lên',
+        ],
+        reason: 'Mục tiêu thực chiến vừa tầm để giữ điểm xếp hạng ổn định.',
+      },
+      {
+        variantKey: 'tft_gold_5',
+        category: 'tft',
+        estMinutes: 40,
+        title: 'Chơi 1 trận & chấm lại vòng thua',
+        description: 'Đánh trọn 1 trận tập trung và nhìn lại đúng 1 vòng quan trọng sau trận.',
+        acceptanceCriteria: ['Chơi xong 1 trận và ghi nhanh 1 dòng rút kinh nghiệm'],
+        reason: 'Rút gọn 1 bài học thật sau trận giúp cải thiện nhanh hơn spam game.',
+      },
+      {
+        variantKey: 'tft_gold_6',
+        category: 'tft',
+        estMinutes: 65,
+        title: 'Chơi 2 trận thử 2 khung bài khác nhau',
+        description: 'Mỗi trận đánh 1 khung bài khác nhau để mở rộng bể bài leo rank.',
+        acceptanceCriteria: ['Hoàn thành 2 trận với 2 đội hình chủ lực khác nhau'],
+        reason: 'Biết từ 2 đội hình trở lên giúp xoay sở dễ dàng mọi lobby.',
+      },
+    ]
+  }
 
   return [
     {
-      variantKey: `tft_${tier}_1`,
+      variantKey: 'tft_prismatic_1',
       category: 'tft',
-      estMinutes: mins,
-      groundedTag: chosenMistake.label,
-      title: `${matchTarget} TFT kỷ luật: Sửa lỗi ${chosenMistake.label}`,
-      description: `Tập trung khắc phục "${chosenMistake.label}" (${chosenMistake.drillHint}) trong ${matchTarget} và lưu log phân tích sau trận.`,
+      estMinutes: 90,
+      title: 'Chinh phục 3 trận Top 1 TFT',
+      description: 'Thử thách Kim Cương: đạt vị trí Top 1 đủ 3 trận xếp hạng.',
       acceptanceCriteria: [
-        `Áp dụng chuẩn nguyên tắc ${chosenMistake.drillHint.slice(0, 95)}`,
-        'Ghi hạng trận, đội hình & 1 bài học vào Luyện tập TFT',
+        'Cán đích Top 1 đủ 3 trận TFT',
+        'Lưu lại kết quả trong Luyện tập TFT',
       ],
-      reason: `Nhắm thẳng lỗi trọng tâm "${chosenMistake.label}" để kéo tỷ lệ Top 4.`,
+      reason: 'Lõi Kim Cương TFT dành cho thử thách đỉnh cao và phong độ xuất sắc.',
     },
     {
-      variantKey: `tft_${tier}_2`,
+      variantKey: 'tft_prismatic_2',
       category: 'tft',
-      estMinutes: mins,
-      groundedTag: altMistake.label,
-      title: `Bài tập chiến thuật TFT: ${altMistake.label}`,
-      description: `Thực hành ${matchTarget} hoặc phân tích VOD chú trọng "${altMistake.label}" (${altMistake.drillHint}).`,
-      acceptanceCriteria: [
-        `Thực hành trọn vẹn kỷ luật ${altMistake.drillHint.slice(0, 95)}`,
-        'Rút ra 1 điểm cần giữ vững ở phiên leo rank tới',
-      ],
-      reason: 'Mở rộng kỹ năng toàn diện qua từng vòng Stage 2–4.',
+      estMinutes: 90,
+      title: 'Leo lên 1 bậc rank TFT mới',
+      description: 'Thắng chuỗi điểm xếp hạng để thăng lên trọn 1 bậc rank cao hơn hiện tại.',
+      acceptanceCriteria: ['Thăng thành công lên 1 bậc rank mới trong phiên leo rank'],
+      reason: 'Cột mốc thăng hạng rõ ràng xứng tầm phần thưởng Kim Cương.',
     },
     {
-      variantKey: `tft_${tier}_3`,
+      variantKey: 'tft_prismatic_3',
       category: 'tft',
-      estMinutes: mins,
-      groundedTag: 'Flex & Pivot',
-      title: `Luyện đánh Flex & Pivot theo đồ sớm (${matchTarget})`,
-      description: `Không ép cứng ${recentComp}; chơi linh hoạt theo mảnh đồ & lõi Stage 2-1, chuẩn bị sẵn 1 bài xoay dự phòng.`,
-      acceptanceCriteria: [
-        'Slam ít nhất 1 trang bị giữ máu sớm trước Stage 2-5',
-        'Ghi log quyết định xoay bài vào Luyện tập TFT sau trận',
-        ...(tier === 'prismatic' ? ['Đạt mục tiêu Top 4 hoặc phân tích rõ bước ngoặt Stage 4'] : []),
-      ],
-      reason: 'Đánh Flex giảm rủi ro bị tranh bài và tăng sự ổn định dài hạn.',
+      estMinutes: 90,
+      title: 'Chuỗi 3 trận liên tiếp vào Top 4',
+      description: 'Giữ phong độ cực ổn định để vào Top 4 cả 3 trận xếp hạng liền nhau.',
+      acceptanceCriteria: ['Đạt chuỗi 3 trận liên tiếp không rớt khỏi Top 4'],
+      reason: 'Sự ổn định liên tục là chìa khóa leo rank bền vững nhất.',
     },
     {
-      variantKey: `tft_${tier}_4`,
+      variantKey: 'tft_prismatic_4',
       category: 'tft',
-      estMinutes: mins,
-      groundedTag: thirdMistake.label,
-      title: `Khắc phục ${thirdMistake.label} trong ${matchTarget} TFT`,
-      description: `Đặt mục tiêu duy nhất là kiểm soát tốt "${thirdMistake.label}" (${thirdMistake.drillHint}) xuyên suốt trận đấu.`,
-      acceptanceCriteria: [
-        `Tuân thủ kỷ luật ${thirdMistake.drillHint.slice(0, 95)}`,
-        'Chấm điểm lại quyết định quan trọng nhất ở Stage 4',
-      ],
-      reason: 'Tập trung 1 lỗi mỗi phiên tạo cải thiện rõ rệt hơn chơi theo quán tính.',
+      estMinutes: 60,
+      title: 'Giành Top 1 trong phiên leo rank hôm nay',
+      description: 'Chơi tối đa phong độ và chốt hạ ít nhất 1 trận ở vị trí Top 1.',
+      acceptanceCriteria: ['Kết thúc ít nhất 1 trận xếp hạng ở hạng 1'],
+      reason: 'Tối ưu giai đoạn cuối trận để chuyển Top 4 thành Top 1.',
     },
     {
-      variantKey: `tft_${tier}_5`,
+      variantKey: 'tft_prismatic_5',
       category: 'tft',
-      estMinutes: mins,
-      groundedTag: 'Scouting',
-      title: `Kỷ luật Scout Lobby mỗi Stage (${matchTarget})`,
-      description: `Chủ động check bàn đối thủ ở 2-1, 3-2, 4-1 và các vòng top 4 để xếp bài né khống chế và tránh tranh tướng.`,
-      acceptanceCriteria: [
-        'Thực hiện check nhà tối thiểu 2 lần mỗi Stage lớn',
-        'Ghi chú lại 1 pha xếp bài thắng giao tranh quan trọng',
-      ],
-      reason: 'Scouting đều tay cứu rất nhiều máu ở mid-game và late-game.',
+      estMinutes: 75,
+      title: 'Vào Top 2 ở 2 trận liên tiếp',
+      description: 'Kiểm soát máu, đồ và xếp bài chuẩn cuối trận để cán đích Top 1–2 hai trận liền.',
+      acceptanceCriteria: ['Đạt hạng 1 hoặc hạng 2 trong 2 trận liên tiếp'],
+      reason: 'Giữ phong độ đầu bảng giúp cộng LP cực nhanh.',
     },
     {
-      variantKey: `tft_${tier}_6`,
+      variantKey: 'tft_prismatic_6',
       category: 'tft',
-      estMinutes: mins,
-      groundedTag: recentComp,
-      title: `Tối ưu khung bài ${recentComp} & Tempo cấp độ`,
-      description: `Ôn điều kiện mở bài, mốc roll Lv.7/8 và cách giữ máu bằng tướng tạm trước khi hoàn thiện ${recentComp}.`,
-      acceptanceCriteria: [
-        `Nắm rõ 2 tướng giữ đồ tạm và mốc roll chuẩn của ${recentComp}`,
-        'Lưu ghi nhận kết quả thực chiến vào Luyện tập TFT',
-      ],
-      reason: 'Hiểu sâu 1 khung bài tủ giúp ra quyết định nhanh trong 30 giây.',
+      estMinutes: 90,
+      title: 'Phiên 3 trận xếp hạng tổng điểm dương',
+      description: 'Đánh trọn 3 trận xếp hạng kỷ luật và kết thúc phiên với tổng LP dương.',
+      acceptanceCriteria: ['Chơi đủ 3 trận xếp hạng với tổng LP tăng ròng'],
+      reason: 'Kỷ luật dừng đúng nhịp khi đang có lợi nhuận điểm xếp hạng.',
     },
   ]
 }
 
-/** Sinh đúng 6 phương án Đời sống cùng 1 bậc dựa trên mục tiêu/công việc/thói quen. */
+/** Sinh đúng 6 phương án Đời sống gọn gàng, thực tế theo từng bậc Bạc / Vàng / Kim Cương. */
 function buildLifePoolForTier(
   tier: QuestAugmentTier,
   context: QuestAugmentVaultContext,
-  focus?: AugmentRoundFocus
+  _focus?: AugmentRoundFocus
 ): readonly AugmentBlueprint[] {
+  void _focus
   const topGoal = context.goals.find(
     (g) => g.milestones.length === 0 || g.milestones.some((m) => !m.completed)
   )
   const topTask = context.openTasks[0]
   const topHabit = context.habits[0]
-  const goalTitle = topGoal?.title?.trim() || 'Mục tiêu cá nhân'
-  const taskTitle = topTask?.title?.trim() || 'việc tồn quan trọng nhất'
-  const habitTitle = topHabit?.title?.trim() || 'thói quen cốt lõi hôm nay'
-  const mins = QUEST_AUGMENT_TIER_META[tier].estMinutes
+  const goalTitle = topGoal?.title?.trim() || ''
+  const taskTitle = topTask?.title?.trim() || ''
+  const habitTitle = topHabit?.title?.trim() || ''
 
-  const all: AugmentBlueprint[] = [
+  if (tier === 'silver') {
+    return [
+      {
+        variantKey: 'life_silver_1',
+        category: 'life',
+        estMinutes: 15,
+        title: 'Dọn gọn bàn học & góc làm việc',
+        description: 'Sắp xếp lại bàn học, thiết bị và góc ngồi gọn gàng trong 15 phút.',
+        acceptanceCriteria: ['Bàn học và góc làm việc sạch gọn, thoáng mắt'],
+        reason: 'Lõi Bạc Đời sống nhẹ nhàng giúp tạo cảm hứng ngay lập tức.',
+      },
+      {
+        variantKey: 'life_silver_2',
+        category: 'life',
+        estMinutes: 15,
+        title: 'Vận động nhẹ & giãn cơ 15 phút',
+        description: 'Rời màn hình để đi bộ nhẹ hoặc giãn cơ giúp cơ thể tỉnh táo hơn.',
+        acceptanceCriteria: ['Hoàn thành 15 phút đi bộ hoặc giãn cơ nhẹ'],
+        reason: 'Vận động ngắn giúp nạp lại năng lượng rất nhanh.',
+      },
+      {
+        variantKey: 'life_silver_3',
+        category: 'life',
+        estMinutes: 15,
+        title: habitTitle
+          ? `Hoàn thành thói quen: ${habitTitle.slice(0, 44)}`
+          : 'Hoàn thành 1 thói quen hôm nay',
+        description: 'Thực hiện trọn vẹn thói quen trong ngày để giữ nhịp đều đặn.',
+        acceptanceCriteria: ['Đánh dấu hoàn thành thói quen hôm nay'],
+        reason: 'Giữ nhịp đều mỗi ngày quan trọng hơn làm quá sức 1 hôm.',
+      },
+      {
+        variantKey: 'life_silver_4',
+        category: 'life',
+        estMinutes: 15,
+        title: 'Xử lý gọn 2 việc nhỏ tồn đọng',
+        description: 'Chọn nhanh 2 đầu việc dưới 10 phút và làm dứt điểm ngay lập tức.',
+        acceptanceCriteria: ['Hoàn tất dứt điểm ít nhất 2 việc nhỏ'],
+        reason: 'Dọn sạch việc vặt giúp đầu óc nhẹ nhõm hơn hẳn.',
+      },
+      {
+        variantKey: 'life_silver_5',
+        category: 'life',
+        estMinutes: 15,
+        title: 'Uống đủ nước & nghỉ mắt 15 phút',
+        description: 'Rời điện thoại và máy tính 15 phút để mắt và đầu óc được nghỉ ngơi.',
+        acceptanceCriteria: ['Nghỉ khỏi màn hình đủ 15 phút và uống 1 ly nước'],
+        reason: 'Nghỉ đúng lúc giúp giữ tỉnh táo cho các phiên tiếp theo.',
+      },
+      {
+        variantKey: 'life_silver_6',
+        category: 'life',
+        estMinutes: 15,
+        title: 'Chốt 3 việc ưu tiên cho hôm nay',
+        description: 'Rà lại danh sách và chọn đúng 3 việc quan trọng nhất cần làm xong.',
+        acceptanceCriteria: ['Xác định rõ tối đa 3 ưu tiên chính trong ngày'],
+        reason: 'Biết rõ việc cần làm giúp tránh phân tâm.',
+      },
+    ]
+  }
+
+  if (tier === 'gold') {
+    return [
+      {
+        variantKey: 'life_gold_1',
+        category: 'life',
+        estMinutes: 35,
+        title: taskTitle
+          ? `Xử lý dứt điểm: ${taskTitle.slice(0, 46)}`
+          : 'Xử lý dứt điểm 1 việc quan trọng',
+        description: 'Tập trung 35 phút giải quyết gọn việc quan trọng nhất đang chờ.',
+        acceptanceCriteria: ['Hoàn thành hoặc đẩy xong phần chính của việc đã chọn'],
+        reason: 'Lõi Vàng Đời sống giúp giải phóng áp lực từ việc tồn lớn.',
+      },
+      {
+        variantKey: 'life_gold_2',
+        category: 'life',
+        estMinutes: 30,
+        title: 'Tập thể dục trọn vẹn 30 phút',
+        description: 'Hoàn thành 1 buổi chạy bộ, tập gym hoặc cardio đều đặn 30 phút.',
+        acceptanceCriteria: ['Tập liên tục đủ 30 phút và giãn cơ sau buổi tập'],
+        reason: 'Sức khỏe tốt là nền tảng cho cả học tập lẫn leo rank.',
+      },
+      {
+        variantKey: 'life_gold_3',
+        category: 'life',
+        estMinutes: 35,
+        title: goalTitle
+          ? `Đẩy tiến độ: ${goalTitle.slice(0, 48)}`
+          : 'Đẩy tiến độ 1 mục tiêu cá nhân',
+        description: 'Dành 35 phút làm bước hành động thực tế cho mục tiêu dài hạn.',
+        acceptanceCriteria: ['Tạo bước tiến rõ ràng và cập nhật trong Mục tiêu'],
+        reason: 'Mỗi ngày tiến 1 bước chắc chắn sẽ hoàn thành mục tiêu lớn.',
+      },
+      {
+        variantKey: 'life_gold_4',
+        category: 'life',
+        estMinutes: 30,
+        title: 'Đọc sách 30 phút không cầm điện thoại',
+        description: 'Đọc liên tục 30 phút trong không gian yên tĩnh để thư giãn và mở rộng góc nhìn.',
+        acceptanceCriteria: ['Đọc trọn vẹn 30 phút không lướt mạng giữa chừng'],
+        reason: 'Thói quen đọc sâu giúp tăng sự tập trung tự nhiên.',
+      },
+      {
+        variantKey: 'life_gold_5',
+        category: 'life',
+        estMinutes: 35,
+        title: '35 phút tắt hoàn toàn mạng xã hội',
+        description: 'Bật Không làm phiền 35 phút để tập trung làm việc riêng quan trọng.',
+        acceptanceCriteria: ['Giữ trọn 35 phút không mở mạng xã hội hay video ngắn'],
+        reason: 'Ngắt xao nhãng giúp hoàn thành việc nhanh gấp đôi.',
+      },
+      {
+        variantKey: 'life_gold_6',
+        category: 'life',
+        estMinutes: 30,
+        title: 'Hoàn tất đủ mọi thói quen hôm nay',
+        description: 'Giữ chuỗi kỷ luật sạch bóng cho toàn bộ danh sách thói quen trong ngày.',
+        acceptanceCriteria: ['Tick hoàn thành đầy đủ thói quen trong ngày'],
+        reason: 'Bảo vệ chuỗi thói quen tạo đà kỷ luật bền vững.',
+      },
+    ]
+  }
+
+  return [
     {
-      variantKey: `life_${tier}_tasks`,
+      variantKey: 'life_prismatic_1',
       category: 'life',
-      estMinutes: mins,
-      groundedTag: 'Công việc',
-      title: `Xử lý dứt điểm: ${taskTitle.slice(0, 52)}`,
-      description: `Tập trung ${mins} phút xử lý gọn "${taskTitle}" (hoặc hoàn thiện bước lớn nhất) để giải phóng đầu óc.`,
+      estMinutes: 60,
+      title: goalTitle
+        ? `Chinh phục cột mốc: ${goalTitle.slice(0, 44)}`
+        : 'Hoàn thành 1 cột mốc mục tiêu lớn',
+      description: 'Dành trọn 60 phút bứt phá để cán đích một cột mốc quan trọng.',
       acceptanceCriteria: [
-        `Hành động liên tục cho "${taskTitle.slice(0, 60)}" trong ${mins} phút`,
-        'Đánh dấu hoàn thành hoặc cập nhật tiến độ trong Công việc',
+        'Tập trung 60 phút hoàn thiện cột mốc mục tiêu',
+        'Đánh dấu hoàn tất cột mốc trong Mục tiêu',
       ],
-      reason: 'Dọn dẹp việc treo lớn nhất giảm ngay áp lực tinh thần.',
+      reason: 'Lõi Kim Cương Đời sống tạo dấu ấn tiến bộ rõ rệt nhất.',
     },
     {
-      variantKey: `life_${tier}_goals`,
+      variantKey: 'life_prismatic_2',
       category: 'life',
-      estMinutes: mins,
-      groundedTag: goalTitle,
-      title: `Đẩy tiến độ Mục tiêu: ${goalTitle.slice(0, 50)}`,
-      description: `Dành ${mins} phút tạo chuyển biến đo đếm được cho mục tiêu "${goalTitle}" và cập nhật cột mốc.`,
-      acceptanceCriteria: [
-        `Tập trung trọn ${mins} phút vào hành động trực tiếp cho "${goalTitle.slice(0, 55)}"`,
-        'Cập nhật tiến độ cột mốc trong mục Mục tiêu',
-      ],
-      reason: 'Tiến mỗi ngày một bước chắc chắn cho mục tiêu dài hạn.',
+      estMinutes: 60,
+      title: 'Buổi tập thể thao trọn vẹn 60 phút',
+      description: 'Hoàn thành 1 buổi tập đầy đủ cường độ kèm khởi động và giãn cơ.',
+      acceptanceCriteria: ['Tập luyện trọn vẹn 60 phút đúng cường độ đề ra'],
+      reason: 'Rèn thể lực và tinh thần bền bỉ ở mức cao nhất.',
     },
     {
-      variantKey: `life_${tier}_habits`,
+      variantKey: 'life_prismatic_3',
       category: 'life',
-      estMinutes: mins,
-      groundedTag: 'Thói quen',
-      title: `Giữ chuỗi kỷ luật: ${habitTitle.slice(0, 50)}`,
-      description: `Hoàn tất trọn vẹn "${habitTitle}" cùng nhịp thói quen trong ngày để bảo vệ chuỗi liên tiếp của bạn.`,
-      acceptanceCriteria: [
-        `Thực hiện đầy đủ "${habitTitle.slice(0, 60)}" đúng chuẩn`,
-        'Đánh dấu hoàn thành trên Trang chủ / Thói quen',
-      ],
-      reason: 'Chuỗi thói quen bền bỉ tạo nền tảng ổn định cho mọi lĩnh vực khác.',
+      estMinutes: 60,
+      title: '1 giờ tách hẳn khỏi màn hình giải trí',
+      description: 'Dành trọn 60 phút cho bản thân, đọc sách, tập luyện hoặc việc quan trọng.',
+      acceptanceCriteria: ['Trọn vẹn 60 phút không lướt giải trí trên màn hình'],
+      reason: 'Khôi phục lại sự tỉnh táo và khả năng tập trung sâu.',
     },
     {
-      variantKey: `life_${tier}_energy`,
+      variantKey: 'life_prismatic_4',
       category: 'life',
-      estMinutes: Math.min(mins, 30),
-      groundedTag: 'Nạp năng lượng',
-      title: 'Tái tạo năng lượng: Vận động nhẹ & dọn góc làm việc',
-      description: 'Rời màn hình để giãn cơ/đi bộ nhẹ, uống đủ nước và sắp xếp lại góc học tập gọn gàng, sạch sẽ.',
-      acceptanceCriteria: [
-        'Hoàn thành ít nhất 10 phút vận động hoặc giãn cơ nhẹ',
-        'Dọn gọn bàn học / không gian làm việc trước phiên tiếp theo',
-      ],
-      reason: 'Cơ thể tỉnh táo & không gian gọn gàng nhân đôi hiệu suất tập trung.',
+      estMinutes: 60,
+      title: 'Tổng dọn & làm mới không gian sống',
+      description: 'Dọn gọn toàn bộ phòng ngủ, góc học tập và sắp xếp lại đồ dùng ngăn nắp.',
+      acceptanceCriteria: ['Không gian sống và góc làm việc sạch gọn toàn diện'],
+      reason: 'Không gian mới mẻ mang lại nguồn năng lượng tích cực cả tuần.',
     },
     {
-      variantKey: `life_${tier}_plan`,
+      variantKey: 'life_prismatic_5',
       category: 'life',
-      estMinutes: Math.min(mins, 30),
-      groundedTag: 'Tổ chức',
-      title: 'Sắp xếp lại ưu tiên 3 ngày tới & dọn 2 việc nhỏ',
-      description: 'Rà soát danh sách Công việc, chọn tối đa 3 ưu tiên chính và xử lý ngay 2 đầu việc nhỏ dưới 10 phút.',
-      acceptanceCriteria: [
-        'Chốt tối đa 3 việc ưu tiên nhất cho vài ngày tới',
-        'Hoàn thành dứt điểm ít nhất 2 việc nhỏ đang tồn',
-      ],
-      reason: 'Giữ backlog sạch giúp ra quyết định nhanh mỗi buổi sáng.',
+      estMinutes: 60,
+      title: 'Dọn sạch danh sách việc tồn hôm nay',
+      description: 'Xử lý dứt điểm toàn bộ đầu việc quan trọng đang chờ trong danh sách.',
+      acceptanceCriteria: ['Giải quyết gọn các công việc chính đang tồn đọng'],
+      reason: 'Kết thúc ngày với danh sách sạch sẽ cực kỳ nhẹ đầu.',
     },
     {
-      variantKey: `life_${tier}_deep`,
+      variantKey: 'life_prismatic_6',
       category: 'life',
-      estMinutes: mins,
-      groundedTag: 'Kỷ luật',
-      title: `Phiên không xao nhãng ${mins}p: Tắt thông báo & hoàn tất việc chính`,
-      description: `Bật Không làm phiền ${mins} phút, tập trung hoàn thành 1 nhiệm vụ đời sống hoặc cá nhân quan trọng nhất.`,
-      acceptanceCriteria: [
-        `Giữ trọn ${mins} phút không lướt mạng xã hội hay chuyển tab thừa`,
-        'Ghi nhận kết quả hoàn thành rõ ràng sau phiên',
-      ],
-      reason: 'Rèn cơ bắp tập trung sâu áp dụng tốt cho cả Học tập lẫn TFT.',
+      estMinutes: 60,
+      title: 'Xử lý 1 việc lớn đã trì hoãn bấy lâu',
+      description: 'Đối diện trực tiếp và giải quyết gọn việc khó bạn hay dời sang ngày mai.',
+      acceptanceCriteria: ['Hoàn thành trọn vẹn đầu việc đã trì hoãn'],
+      reason: 'Vượt qua việc trì hoãn lớn nhất mang lại cảm giác bứt phá mạnh mẽ.',
     },
   ]
-
-  // Đẩy mục tiêu focus người dùng chọn lên đầu danh sách
-  const key = focus?.lifeFocus
-  if (key && key !== 'all') {
-    const idx = all.findIndex((item) => item.variantKey.endsWith(`_${key}`))
-    if (idx > 0) {
-      const [picked] = all.splice(idx, 1)
-      all.unshift(picked)
-    }
-  }
-  return all
 }
 
 function materializeAugmentCard(params: {

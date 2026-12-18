@@ -18,6 +18,7 @@ import {
 } from '../../components/TftVisualIcons'
 import { getTacticianTier } from '../../components/tacticianTier'
 import { buildRpgProfileFromLedger, type Quest } from '../../domain/quest'
+import { playSoundEffect } from '../../services/soundEngine'
 import type { SettingsModuleId } from '../settings/settingsConstants'
 import {
   listAllQuestEntitiesForRpg,
@@ -111,15 +112,16 @@ export function TftAugmentMatchSection({
     return { allQuests, map, profile, ctx }
   }, [vaultKey, repository])
 
-  const loadMatchData = useCallback(async () => {
+  const loadMatchData = useCallback(async (): Promise<number | null> => {
     const snap = await fetchMatchSnapshot()
-    if (!snap) return
+    if (!snap) return null
     setQuests(snap.allQuests)
     setXpByQuestId(snap.map)
     setRpgLevel(snap.profile.overallLevel)
     setRpgCurrentXp(snap.profile.currentLevelXp)
     setRpgNextXp(snap.profile.nextLevelXpRequired)
     setContext(snap.ctx)
+    return snap.profile.overallLevel
   }, [fetchMatchSnapshot])
 
   useEffect(() => {
@@ -173,6 +175,7 @@ export function TftAugmentMatchSection({
       : null
 
   const handleOpenStageModal = (stage: AugmentStageNumber) => {
+    playSoundEffect('augmentOpen')
     setModalError(null)
     setSectionFeedback(null)
     setModalStage(stage)
@@ -238,6 +241,7 @@ export function TftAugmentMatchSection({
   }
 
   const toggleCriterion = (questId: string, criterionId: string) => {
+    playSoundEffect('topicSelect')
     setCheckedCriteriaByQuest((prev) => {
       const current = prev[questId] ?? []
       const exists = current.includes(criterionId)
@@ -257,6 +261,7 @@ export function TftAugmentMatchSection({
     const selectedIds = checkedCriteriaByQuest[quest.id] ?? []
     const allIds = quest.acceptanceCriteria.map((c) => c.id)
     if (selectedIds.length < allIds.length) {
+      playSoundEffect('pingMissing')
       setSectionFeedback({
         kind: 'error',
         text: 'Hãy tick xác nhận đủ các tiêu chí của Lõi trước khi hoàn thành.',
@@ -264,6 +269,7 @@ export function TftAugmentMatchSection({
       return
     }
 
+    const previousLevel = rpgLevel
     setIsCompleting(true)
     setSectionFeedback(null)
     try {
@@ -275,12 +281,16 @@ export function TftAugmentMatchSection({
         expectedGeneration,
       })
       setExpandedActiveStage(null)
+      await refreshVaultState()
+      const nextLevel = await loadMatchData()
+      const didLevelUp = nextLevel !== null && nextLevel > previousLevel
+      playSoundEffect(didLevelUp ? 'levelUp' : 'questComplete')
       setSectionFeedback({
         kind: 'ok',
-        text: `Hoàn thành vòng ${slot.stageCode}! +${result.xpEntry.deltaXp} XP đã ghi vào XP Ledger.`,
+        text: didLevelUp
+          ? `Lên cấp Lv.${nextLevel}! Hoàn thành vòng ${slot.stageCode} (+${result.xpEntry.deltaXp} XP).`
+          : `Hoàn thành vòng ${slot.stageCode}! +${result.xpEntry.deltaXp} XP đã ghi vào XP Ledger.`,
       })
-      await refreshVaultState()
-      await loadMatchData()
       onVaultMutated?.()
     } catch (err) {
       setSectionFeedback({
@@ -296,6 +306,7 @@ export function TftAugmentMatchSection({
   }
 
   const handleStartNewMatch = () => {
+    playSoundEffect('augmentOpen')
     const fresh = createFreshAugmentMatchState(persisted.matchNumber + 1)
     savePersistedAugmentMatch(fresh)
     setPersisted(fresh)

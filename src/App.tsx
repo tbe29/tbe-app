@@ -63,6 +63,11 @@ import {
   saveCustomWallpaperDataUrl,
   type BackgroundPreferences,
 } from './services/backgroundPreferences'
+import {
+  installSoundLifecycleHooks,
+  playSoundEffect,
+  setSoundVaultUnlocked,
+} from './services/soundEngine'
 import './App.css'
 
 type AppView = 'home' | 'module' | 'system-hub'
@@ -356,8 +361,10 @@ function UnlockedAppShell({
   ])
 
   useEffect(() => {
+    setSoundVaultUnlocked(true)
     return () => {
       onProfileDisplayNameChange(null)
+      setSoundVaultUnlocked(false)
     }
   }, [onProfileDisplayNameChange])
 
@@ -474,6 +481,7 @@ function UnlockedAppShell({
     }
     // Swipe right from any module or system hub returns smoothly to Home
     if (dx > 0 && appView !== 'home') {
+      playSoundEffect('cardSwipe')
       if (appView === 'module' && enteredViaSystemHub) {
         setNavDirection('right')
         setSettingsModule(null)
@@ -792,6 +800,8 @@ export function MyLifeRoot() {
   useEffect(() => {
     applyBackgroundPreferences(background, wallpaperDataUrl !== null)
   }, [background, wallpaperDataUrl])
+
+  useEffect(() => installSoundLifecycleHooks(), [])
 
   const updateAppearance = useCallback((next: AppearancePreferences) => {
     appearanceRef.current = next

@@ -26,6 +26,7 @@ import {
 } from './homeUndoService'
 import { HomeUndoRejectedError, MutationConflictError } from './mutationGuard'
 import { TftAugmentMatchSection } from './quest/TftAugmentMatchSection'
+import { playSoundEffect } from '../services/soundEngine'
 import { loadPersonalProfile } from './settings/profileService'
 import type { SettingsModuleId } from './settings/settingsConstants'
 import { listTasksWithEnvelopeMeta, updateTask } from './taskService'
@@ -461,6 +462,9 @@ export function DashboardSection({
     setTodayHabits((prev) =>
       applySavedHabitToTodayList(prev, saved.habit, refreshedNow.getDay())
     )
+    if (saved.nextCompleted) {
+      playSoundEffect('ping')
+    }
     scheduleUndoBanner(
       {
         kind: 'habit',
@@ -569,6 +573,9 @@ export function DashboardSection({
     setDueTasks((prev) =>
       applySavedTaskToDueList(prev, saved.task, localDateKey(refreshedNow))
     )
+    if (saved.task.completed) {
+      playSoundEffect('ping')
+    }
     scheduleUndoBanner(
       {
         kind: 'task',

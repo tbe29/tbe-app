@@ -151,9 +151,13 @@ describe('TFT-Style 3-Augment Quest Picker (Bạc / Vàng / Kim Cương)', () =>
 
       if (topic === 'study') {
         expect(board.slots[0].current.title).toContain('Giải tích 2')
+        expect(board.slots.every((s) => !s.current.title.includes('Môn trọng tâm'))).toBe(true)
       }
       if (topic === 'tft') {
-        expect(board.slots[1].current.title).toContain('Nhịp roll')
+        // Silver = watch meta/tournament, Gold = play focused matches, Prismatic = Top 1 / rank up
+        expect(board.slots[0].current.title).toContain('Xem video')
+        expect(board.slots[1].current.title).toContain('Chơi 2 trận')
+        expect(board.slots[2].current.title).toContain('Top 1')
       }
       if (topic === 'mixed') {
         expect(board.slots.map((s) => s.current.category)).toEqual(['study', 'tft', 'life'])
@@ -316,6 +320,23 @@ describe('TFT-Style 3-Augment Quest Picker (Bạc / Vàng / Kim Cương)', () =>
       expect(round.slots.every((s) => s.tier === tier && s.current.tier === tier && s.backup.tier === tier)).toBe(true)
       expect(round.slots.every((s) => s.current.title.includes('Tiếng Nhật'))).toBe(true)
       expect(round.slots.every((s) => s.current.estMinutes === 10)).toBe(true)
+
+      // Empty Study context must use clean natural Vietnamese (never robotic "Môn trọng tâm")
+      const naturalStudyRound = createSameTierAugmentRound({
+        tier,
+        stageCode: '2-1',
+        focus: { topic: 'study' },
+        context: emptyCtx,
+        nowIso: '2026-12-18T11:00:00.000Z',
+        boardNonce: `natural_study_${tier}`,
+      })
+      expect(
+        naturalStudyRound.slots.every(
+          (s) =>
+            !s.current.title.includes('Môn trọng tâm') &&
+            !s.current.description.includes('Môn trọng tâm')
+        )
+      ).toBe(true)
 
       // Reroll preserves exact same tier & updates only target slot
       const rerolled = rerollQuestAugmentSlot(round, 1)

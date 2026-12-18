@@ -23,6 +23,7 @@ import {
 import { SettingsModuleErrorBoundary } from './SettingsModuleErrorBoundary'
 import { SettingsNavigationContext } from './SettingsNavigationContext'
 import { AppearanceBackgroundControls } from './AppearanceBackgroundControls'
+import { AppearanceSoundControls } from './AppearanceSoundControls'
 import {
   DEFAULT_BACKGROUND_PREFERENCES,
   type BackgroundPreferences,
@@ -105,7 +106,7 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
     items: [
       { id: 'profile', label: 'Hồ sơ cá nhân', description: 'Tên hiển thị và ảnh đại diện' },
       { id: 'rpg', label: 'Hồ sơ RPG & Kỹ năng', description: 'Cấp Linh Thú, cây kỹ năng & thành tích' },
-      { id: 'appearance', label: 'Giao diện & Màu sắc', description: 'Chế độ tối Hextech / sáng & màu nhấn' },
+      { id: 'appearance', label: 'Giao diện & Âm thanh', description: 'Sáng/tối, hình nền & âm thanh TFT/LMHT' },
     ],
   },
   {
@@ -262,6 +263,8 @@ function AppearancePanel({
           onSaveWallpaper={onSaveWallpaper}
         />
       )}
+
+      <AppearanceSoundControls />
     </div>
   )
 }

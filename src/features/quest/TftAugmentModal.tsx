@@ -1,58 +1,77 @@
 /**
- * MyLife – Personal OS | Full-Screen TFT Same-Tier Augment Selection Modal
+ * tbe / MyLife – Personal OS | 2-Step TFT Augment Selection Modal
  *
- * Trải nghiệm chọn Lõi chuẩn TFT & Game Thẻ Bài:
- * - Cả 3 thẻ cùng 1 bậc (Bạc / Vàng / Kim Cương) theo vòng `2-1 · 3-2 · 4-2`.
- * - Thanh chọn hướng nhanh (Guided Drill-Down): Tổng hợp / Học tập (Môn + Thời lượng) / TFT (Lỗi) / Đời sống.
- * - Trên Desktop (>= 720px): 3 thẻ kim loại đứng song song với nút `Đổi lại (1)` đặt ngay dưới mỗi thẻ.
- * - Trên iPhone (< 720px): Xấp thẻ bài 3 lá xếp chồng (Stacked Deck) gọn trong 1 màn hình:
- *   + Vuốt trái/phải để đẩy lá trên cùng xuống đáy xấp bài và lật lá tiếp theo lên trên.
- *   + Chỉ báo 1/3 · 2/3 · 3/3 kèm nút `<` `>` cho người dùng không muốn vuốt.
- *   + 2 nút `Đổi lại (1)` và `Chọn Lõi này` cố định gọn ngay dưới xấp thẻ cho thao tác 1 ngón cái.
+ * Trải nghiệm Chọn Lõi 2 bước gọn sạch, tối ưu vuốt chạm 1 tay trên iPhone:
+ * - Bước 1 (Chọn Chủ Đề): 3 thẻ chủ đề lớn mang phong cách Lõi TFT (Học tập · TFT · Đời sống).
+ * - Bước 2 (Chọn Lõi): Lật mượt sang 3 Lõi gọn gàng đúng chủ đề & đúng bậc (Bạc / Vàng / Kim Cương),
+ *   kèm nút `← Đổi chủ đề`, đổi lại miễn phí 1 lượt/lá (0₫) và âm thanh Web Audio TFT/LMHT.
  */
 
 import {
   useEffect,
-  useMemo,
   useRef,
   useState,
   type PointerEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { AugmentTierEmblem, UiIcon } from '../../components/TftVisualIcons'
-import type { TftMistakeCategory } from '../../types/models'
-import { TFT_MISTAKE_OPTIONS } from '../tft/tftService'
+import type { QuestCategory } from '../../domain/quest'
+import { playSoundEffect } from '../../services/soundEngine'
 import {
   createSameTierAugmentRound,
-  LIFE_FOCUS_OPTIONS,
   QUEST_AUGMENT_TIER_META,
   rerollQuestAugmentSlot,
-  STUDY_DURATION_OPTIONS,
-  type AugmentRoundFocus,
   type AugmentStageCode,
-  type LifeFocusKey,
   type QuestAugmentBoard,
   type QuestAugmentCard,
   type QuestAugmentTier,
-  type QuestAugmentTopic,
   type QuestAugmentVaultContext,
 } from './questAugmentService'
 
-const CATEGORY_LABEL: Record<QuestAugmentCard['category'], string> = {
+const CATEGORY_LABEL: Record<QuestCategory, string> = {
   study: 'Học tập',
   tft: 'TFT',
   life: 'Đời sống',
 }
 
-const TOPIC_TABS: ReadonlyArray<{
-  readonly id: QuestAugmentTopic
+interface TopicCardSpec {
+  readonly id: QuestCategory
   readonly label: string
-  readonly icon: 'sparkles' | 'book' | 'crown' | 'leaf'
-}> = [
-  { id: 'mixed', label: 'Tổng hợp', icon: 'sparkles' },
-  { id: 'study', label: 'Học tập', icon: 'book' },
-  { id: 'tft', label: 'TFT', icon: 'crown' },
-  { id: 'life', label: 'Đời sống', icon: 'leaf' },
+  readonly badge: string
+  readonly subtitleByTier: Readonly<Record<QuestAugmentTier, string>>
+}
+
+const TOPIC_CARDS: readonly [TopicCardSpec, TopicCardSpec, TopicCardSpec] = [
+  {
+    id: 'study',
+    label: 'Học tập',
+    badge: 'Tri thức',
+    subtitleByTier: {
+      silver: 'Ôn ngắn & ghi ý chính (20p)',
+      gold: 'Phiên học tập trung (35p)',
+      prismatic: 'Học sâu & chinh phục bài lớn (60p)',
+    },
+  },
+  {
+    id: 'tft',
+    label: 'TFT',
+    badge: 'Chiến thuật',
+    subtitleByTier: {
+      silver: 'Xem meta, giải đấu & đội hình',
+      gold: 'Chơi 2 game tập trung thực chiến',
+      prismatic: 'Thử thách Top 1 & leo bậc rank',
+    },
+  },
+  {
+    id: 'life',
+    label: 'Đời sống',
+    badge: 'Kỷ luật',
+    subtitleByTier: {
+      silver: 'Gọn nhẹ & nạp năng lượng (15p)',
+      gold: 'Thể thao, việc chính & thói quen',
+      prismatic: 'Cột mốc lớn & bứt phá 60p',
+    },
+  },
 ]
 
 type SlotIdx = 0 | 1 | 2
@@ -101,66 +120,27 @@ export function TftAugmentModal({
   onSelectCard,
 }: TftAugmentModalProps) {
   const isCompactDeck = useIsCompactDeckViewport()
-  const [topic, setTopic] = useState<QuestAugmentTopic>('mixed')
-  const [studySubject, setStudySubject] = useState('')
-  const [studyMinutes, setStudyMinutes] = useState<number>(
-    QUEST_AUGMENT_TIER_META[tier].estMinutes
-  )
-  const [tftMistake, setTftMistake] = useState<'all' | TftMistakeCategory>('all')
-  const [lifeFocus, setLifeFocus] = useState<LifeFocusKey>('all')
+  const [selectedTopic, setSelectedTopic] = useState<QuestCategory | null>(null)
+  const [board, setBoard] = useState<QuestAugmentBoard | null>(null)
   const [flippingSlot, setFlippingSlot] = useState<SlotIdx | null>(null)
   const [lockingOptionId, setLockingOptionId] = useState<string | null>(null)
-  const [board, setBoard] = useState<QuestAugmentBoard>(() =>
-    createSameTierAugmentRound({
-      tier,
-      stageCode,
-      focus: { topic: 'mixed' },
-      context,
-    })
-  )
 
   // Stacked Card Deck state (iPhone / compact view)
   const [deckOrder, setDeckOrder] = useState<DeckOrder>([0, 1, 2])
   const [dragX, setDragX] = useState(0)
   const [isDragging, setIsDragging] = useState(false)
   const [flyDir, setFlyDir] = useState<'left' | 'right' | null>(null)
-  const dragStartRef = useRef<{ x: number; y: number; pointerId: number } | null>(
-    null
-  )
+  const dragStartRef = useRef<{
+    x: number
+    y: number
+    time: number
+    pointerId: number
+    axisLocked: 'none' | 'x' | 'y'
+  } | null>(null)
 
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
   const flipTimerRef = useRef<number | null>(null)
   const flyTimerRef = useRef<number | null>(null)
-
-  const uniqueStudySubjects = useMemo(() => {
-    const seen = new Set<string>()
-    const list: string[] = []
-    for (const note of context.studyNotes) {
-      const clean = (note.subject ?? '').trim()
-      if (!clean) continue
-      const key = clean.toLowerCase()
-      if (seen.has(key)) continue
-      seen.add(key)
-      list.push(clean)
-      if (list.length >= 4) break
-    }
-    return list
-  }, [context.studyNotes])
-
-  const rebuildRound = (nextFocus: AugmentRoundFocus) => {
-    setFlippingSlot(null)
-    setDeckOrder([0, 1, 2])
-    setDragX(0)
-    setFlyDir(null)
-    setBoard(
-      createSameTierAugmentRound({
-        tier,
-        stageCode,
-        focus: nextFocus,
-        context,
-      })
-    )
-  }
 
   useEffect(() => {
     if (!open) return
@@ -193,76 +173,53 @@ export function TftAugmentModal({
   const tierMeta = QUEST_AUGMENT_TIER_META[tier]
   const isInteracting = busy || lockingOptionId !== null
 
-  const handleTopicChange = (nextTopic: QuestAugmentTopic) => {
+  const handleChooseTopic = (topicId: QuestCategory) => {
     if (isInteracting) return
-    setTopic(nextTopic)
-    rebuildRound({
-      topic: nextTopic,
-      studySubject,
-      studyMinutes: nextTopic === 'study' ? studyMinutes : undefined,
-      tftMistake,
-      lifeFocus,
-    })
+    playSoundEffect('topicSelect')
+    setFlippingSlot(null)
+    setDeckOrder([0, 1, 2])
+    setDragX(0)
+    setFlyDir(null)
+    setSelectedTopic(topicId)
+    setBoard(
+      createSameTierAugmentRound({
+        tier,
+        stageCode,
+        focus: { topic: topicId },
+        context,
+      })
+    )
   }
 
-  const handleStudySubjectChange = (nextSubject: string) => {
-    setStudySubject(nextSubject)
-    rebuildRound({
-      topic: 'study',
-      studySubject: nextSubject,
-      studyMinutes,
-      tftMistake,
-      lifeFocus,
-    })
-  }
-
-  const handleStudyMinutesChange = (nextMinutes: number) => {
+  const handleBackToTopics = () => {
     if (isInteracting) return
-    setStudyMinutes(nextMinutes)
-    rebuildRound({
-      topic: 'study',
-      studySubject,
-      studyMinutes: nextMinutes,
-      tftMistake,
-      lifeFocus,
-    })
-  }
-
-  const handleTftMistakeChange = (nextMistake: 'all' | TftMistakeCategory) => {
-    if (isInteracting) return
-    setTftMistake(nextMistake)
-    rebuildRound({
-      topic: 'tft',
-      tftMistake: nextMistake,
-    })
-  }
-
-  const handleLifeFocusChange = (nextLife: LifeFocusKey) => {
-    if (isInteracting) return
-    setLifeFocus(nextLife)
-    rebuildRound({
-      topic: 'life',
-      lifeFocus: nextLife,
-    })
+    playSoundEffect('cardSwipe')
+    setFlippingSlot(null)
+    setDragX(0)
+    setFlyDir(null)
+    setSelectedTopic(null)
+    setBoard(null)
   }
 
   const handleRerollSlot = (slotIndex: SlotIdx) => {
-    if (isInteracting) return
+    if (isInteracting || !board) return
     const slot = board.slots[slotIndex]
     if (!slot || slot.rerollsRemaining <= 0) return
 
+    playSoundEffect('reroll')
     if (flipTimerRef.current !== null) {
       window.clearTimeout(flipTimerRef.current)
     }
     setFlippingSlot(slotIndex)
-    setBoard((prev) => rerollQuestAugmentSlot(prev, slotIndex).board)
+    setBoard((prev) => (prev ? rerollQuestAugmentSlot(prev, slotIndex).board : prev))
     flipTimerRef.current = window.setTimeout(() => {
       setFlippingSlot((curr) => (curr === slotIndex ? null : curr))
-    }, 420)
+    }, 360)
   }
 
   const handleSelectCard = async (card: QuestAugmentCard) => {
     if (isInteracting) return
+    playSoundEffect('augmentLock', { tier: card.tier })
     setLockingOptionId(card.optionId)
     const ok = await onSelectCard(card)
     if (!ok) {
@@ -273,6 +230,7 @@ export function TftAugmentModal({
   // Rotate top card to bottom of the stack (`left` = next card; `right` = previous card)
   const cycleDeck = (direction: 'left' | 'right') => {
     if (isInteracting || flyDir !== null) return
+    playSoundEffect('cardSwipe')
     if (flyTimerRef.current !== null) window.clearTimeout(flyTimerRef.current)
     setFlyDir(direction)
     setDragX(0)
@@ -284,11 +242,12 @@ export function TftAugmentModal({
           : [prev[2], prev[0], prev[1]]
       )
       setFlyDir(null)
-    }, 200)
+    }, 185)
   }
 
   const bringSlotToFront = (targetSlot: SlotIdx) => {
     if (isInteracting || flyDir !== null || deckOrder[0] === targetSlot) return
+    playSoundEffect('cardSwipe')
     const rest = ([0, 1, 2] as const).filter((idx) => idx !== targetSlot)
     setDeckOrder([targetSlot, rest[0], rest[1]])
   }
@@ -300,7 +259,9 @@ export function TftAugmentModal({
     dragStartRef.current = {
       x: event.clientX,
       y: event.clientY,
+      time: performance.now(),
       pointerId: event.pointerId,
+      axisLocked: 'none',
     }
     setIsDragging(true)
     try {
@@ -315,10 +276,13 @@ export function TftAugmentModal({
     if (!start || !isDragging) return
     const dx = event.clientX - start.x
     const dy = event.clientY - start.y
-    if (Math.abs(dy) > Math.abs(dx) * 1.4 && Math.abs(dx) < 18) {
-      return
+
+    if (start.axisLocked === 'none' && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+      start.axisLocked = Math.abs(dx) >= Math.abs(dy) * 0.9 ? 'x' : 'y'
     }
-    setDragX(Math.max(-180, Math.min(180, dx)))
+    if (start.axisLocked === 'y') return
+
+    setDragX(Math.max(-190, Math.min(190, dx)))
   }
 
   const finishDeckDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -331,8 +295,11 @@ export function TftAugmentModal({
       // Ignore if not captured
     }
     const dx = event.clientX - start.x
+    const elapsedMs = Math.max(16, performance.now() - start.time)
+    const velocityPxPerMs = Math.abs(dx) / elapsedMs
     setIsDragging(false)
-    if (Math.abs(dx) >= 52) {
+
+    if (start.axisLocked !== 'y' && (Math.abs(dx) >= 38 || (Math.abs(dx) >= 22 && velocityPxPerMs > 0.34))) {
       cycleDeck(dx < 0 ? 'left' : 'right')
     } else {
       setDragX(0)
@@ -340,8 +307,8 @@ export function TftAugmentModal({
   }
 
   const topSlotIdx = deckOrder[0]
-  const topSlot = board.slots[topSlotIdx]
-  const topCard = topSlot.current
+  const topSlot = board ? board.slots[topSlotIdx] : null
+  const topCard = topSlot ? topSlot.current : null
 
   const modalNode = (
     <div
@@ -368,20 +335,36 @@ export function TftAugmentModal({
               GIAI ĐOẠN {stageCode} · {tierMeta.label.toUpperCase()}
             </span>
             <h2 id="tft-augment-modal-title" className="tft-modal-title">
-              Chọn 1 Lõi Nâng Cấp
+              {selectedTopic === null
+                ? 'Chọn Chủ Đề Lõi'
+                : `Chọn 1 Lõi ${CATEGORY_LABEL[selectedTopic]}`}
             </h2>
           </div>
 
-          <button
-            ref={closeBtnRef}
-            type="button"
-            className="tft-modal-close-btn"
-            onClick={onClose}
-            disabled={isInteracting}
-            aria-label="Đóng cửa sổ chọn Lõi"
-          >
-            <UiIcon name="close" size={20} />
-          </button>
+          <div className="tft-modal-header-actions">
+            {selectedTopic !== null && (
+              <button
+                type="button"
+                className="tft-topic-back-btn"
+                onClick={handleBackToTopics}
+                disabled={isInteracting}
+                aria-label="Quay lại chọn chủ đề"
+              >
+                <UiIcon name="arrow-left" size={15} />
+                <span>Chủ đề</span>
+              </button>
+            )}
+            <button
+              ref={closeBtnRef}
+              type="button"
+              className="tft-modal-close-btn"
+              onClick={onClose}
+              disabled={isInteracting}
+              aria-label="Đóng cửa sổ chọn Lõi"
+            >
+              <UiIcon name="close" size={20} />
+            </button>
+          </div>
         </header>
 
         <div className="tft-hex-divider" aria-hidden="true">
@@ -390,144 +373,67 @@ export function TftAugmentModal({
           <span className="tft-hex-divider-line" />
         </div>
 
-        {/* Guided Drill-Down (RAM-only · 0₫ · Sẵn sàng nối Gemini sau) */}
-        <section className="tft-drilldown-bar" aria-label="Tùy chỉnh hướng ra Lõi">
-          <div className="tft-topic-strip" role="group" aria-label="Chọn nhánh Lõi">
-            {TOPIC_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className="tft-topic-pill"
-                aria-pressed={topic === tab.id}
-                onClick={() => handleTopicChange(tab.id)}
-                disabled={isInteracting}
-              >
-                <UiIcon name={tab.icon} size={15} />
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
-
-          {topic === 'study' && (
-            <div className="tft-subfilter-panel">
-              <div className="tft-subfilter-row">
-                <label className="sr-only" htmlFor="tft-study-subject-input">
-                  Môn học muốn tập trung
-                </label>
-                <input
-                  id="tft-study-subject-input"
-                  type="text"
-                  className="form-input tft-compact-input"
-                  placeholder="Nhập môn học (VD: Tiếng Nhật, React…)"
-                  value={studySubject}
-                  onChange={(e) => handleStudySubjectChange(e.target.value)}
-                  disabled={isInteracting}
-                />
-                <div
-                  className="tft-duration-group"
-                  role="group"
-                  aria-label="Chọn thời lượng học"
-                >
-                  {STUDY_DURATION_OPTIONS.map((mins) => (
-                    <button
-                      key={mins}
-                      type="button"
-                      className="tft-mini-chip"
-                      aria-pressed={studyMinutes === mins}
-                      onClick={() => handleStudyMinutesChange(mins)}
-                      disabled={isInteracting}
-                    >
-                      {mins}p
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {uniqueStudySubjects.length > 0 && (
-                <div className="tft-quick-chip-row" aria-label="Môn học gần đây">
-                  {uniqueStudySubjects.map((subject) => (
-                    <button
-                      key={subject}
-                      type="button"
-                      className="tft-mini-chip"
-                      aria-pressed={
-                        studySubject.trim().toLowerCase() === subject.toLowerCase()
-                      }
-                      onClick={() => handleStudySubjectChange(subject)}
-                      disabled={isInteracting}
-                    >
-                      {subject}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {topic === 'tft' && (
-            <div
-              className="tft-quick-chip-row"
-              role="group"
-              aria-label="Chọn kỹ năng TFT cần luyện"
-            >
-              <button
-                type="button"
-                className="tft-mini-chip"
-                aria-pressed={tftMistake === 'all'}
-                onClick={() => handleTftMistakeChange('all')}
-                disabled={isInteracting}
-              >
-                Tất cả kỹ năng
-              </button>
-              {TFT_MISTAKE_OPTIONS.slice(0, 6).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className="tft-mini-chip"
-                  aria-pressed={tftMistake === opt.id}
-                  onClick={() => handleTftMistakeChange(opt.id)}
-                  disabled={isInteracting}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {topic === 'life' && (
-            <div
-              className="tft-quick-chip-row"
-              role="group"
-              aria-label="Chọn trọng tâm Đời sống"
-            >
-              {LIFE_FOCUS_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className="tft-mini-chip"
-                  aria-pressed={lifeFocus === opt.id}
-                  onClick={() => handleLifeFocusChange(opt.id)}
-                  disabled={isInteracting}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-
         {error && (
           <div className="vault-error-banner" role="alert">
             {error}
           </div>
         )}
 
-        {isCompactDeck ? (
-          /* iPhone / Mobile: Interactive Stacked 3-Card Deck + Fixed Thumb Controls */
-          <div className="tft-deck-wrapper">
+        {/* STEP 1: 3 Augment-Style Topic Cards (Học tập · TFT · Đời sống) */}
+        {selectedTopic === null || !board ? (
+          <div
+            className={
+              isCompactDeck
+                ? 'tft-topic-cards-stack tft-step-enter'
+                : 'tft-topic-cards-grid tft-step-enter'
+            }
+            role="list"
+            aria-label="Chọn 1 trong 3 chủ đề để mở Lõi tương ứng"
+          >
+            {TOPIC_CARDS.map((topicCard) => (
+              <button
+                key={topicCard.id}
+                type="button"
+                role="listitem"
+                className={[
+                  'tft-augment-card',
+                  'tft-topic-choice-card',
+                  `tft-augment-card-${tier}`,
+                ].join(' ')}
+                onClick={() => handleChooseTopic(topicCard.id)}
+                disabled={isInteracting}
+              >
+                <div className="tft-topic-choice-emblem">
+                  <AugmentTierEmblem
+                    tier={tier}
+                    category={topicCard.id}
+                    size={isCompactDeck ? 46 : 56}
+                  />
+                </div>
+                <div className="tft-topic-choice-body">
+                  <div className="tft-topic-choice-head">
+                    <span className="tft-topic-choice-title">{topicCard.label}</span>
+                    <span className={`tft-tier-badge tft-tier-badge-${tier}`}>
+                      {topicCard.badge}
+                    </span>
+                  </div>
+                  <p className="tft-topic-choice-desc">
+                    {topicCard.subtitleByTier[tier]}
+                  </p>
+                </div>
+                <span className="tft-topic-choice-arrow" aria-hidden="true">
+                  <UiIcon name="chevron-right" size={18} />
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : isCompactDeck && topSlot && topCard ? (
+          /* STEP 2 (iPhone / Mobile): Tactile Stacked 3-Card Deck + Fixed Thumb Controls */
+          <div className="tft-deck-wrapper tft-step-enter">
             <div
               className="tft-deck-stage"
               role="region"
-              aria-label={`Xấp thẻ bài 3 Lõi (${topSlotIdx + 1}/3). Vuốt ngang hoặc bấm mũi tên để chuyển thẻ.`}
+              aria-label={`Xấp thẻ bài 3 Lõi ${CATEGORY_LABEL[selectedTopic]} (${topSlotIdx + 1}/3). Vuốt ngang hoặc bấm mũi tên để chuyển thẻ.`}
               onPointerDown={handleDeckPointerDown}
               onPointerMove={handleDeckPointerMove}
               onPointerUp={finishDeckDrag}
@@ -536,14 +442,14 @@ export function TftAugmentModal({
               {[...deckOrder].reverse().map((slotIdx) => {
                 const slot = board.slots[slotIdx]
                 const card = slot.current
-                const depth = deckOrder.indexOf(slotIdx) // 0 = front, 1 = middle, 2 = bottom
+                const depth = deckOrder.indexOf(slotIdx)
                 const isFront = depth === 0
                 const isFlipping = isFront && flippingSlot === slotIdx
                 const isLocking = isFront && lockingOptionId === card.optionId
                 const dragStyle =
                   isFront && isDragging && dragX !== 0
                     ? {
-                        transform: `translateX(${dragX}px) rotate(${(dragX * 0.045).toFixed(2)}deg)`,
+                        transform: `translate3d(${dragX}px, ${(-Math.abs(dragX) * 0.04).toFixed(1)}px, 0) rotate(${(dragX * 0.05).toFixed(2)}deg)`,
                         transition: 'none',
                       }
                     : undefined
@@ -575,7 +481,6 @@ export function TftAugmentModal({
                           {CATEGORY_LABEL[card.category]}
                         </span>
                         <span className="tft-xp-badge">+{card.previewXp} XP</span>
-                        <span className="tft-time-badge">{card.estMinutes}p</span>
                       </div>
                     </div>
 
@@ -583,7 +488,7 @@ export function TftAugmentModal({
                       <AugmentTierEmblem
                         tier={card.tier}
                         category={card.category}
-                        size={46}
+                        size={48}
                       />
                     </div>
 
@@ -643,7 +548,7 @@ export function TftAugmentModal({
               </button>
             </div>
 
-            {/* Fixed 1-Thumb Action Bar below Deck */}
+            {/* Fixed 1-Thumb Action Bar */}
             <div className="tft-deck-action-bar">
               <button
                 type="button"
@@ -671,11 +576,11 @@ export function TftAugmentModal({
             </div>
           </div>
         ) : (
-          /* Desktop (>= 720px): 3 Same-Tier Tall Game Cards Side-by-Side */
+          /* STEP 2 (Desktop >= 720px): 3 Same-Tier Tall Game Cards Side-by-Side */
           <div
-            className="tft-cards-grid"
+            className="tft-cards-grid tft-step-enter"
             role="list"
-            aria-label={`3 lựa chọn ${tierMeta.label} cho giai đoạn ${stageCode}`}
+            aria-label={`3 lựa chọn ${tierMeta.label} chủ đề ${CATEGORY_LABEL[selectedTopic]}`}
           >
             {board.slots.map((slot) => {
               const card = slot.current
@@ -710,15 +615,10 @@ export function TftAugmentModal({
                         {CATEGORY_LABEL[card.category]}
                       </span>
                       <span className="tft-xp-badge">+{card.previewXp} XP</span>
-                      <span className="tft-time-badge">{card.estMinutes}p</span>
                     </div>
 
                     <h3 className="tft-augment-title">{card.title}</h3>
                     <p className="tft-augment-desc">{card.description}</p>
-
-                    {card.groundedTag && (
-                      <span className="tft-grounded-note">{card.groundedTag}</span>
-                    )}
 
                     <ul className="tft-augment-criteria">
                       {card.acceptanceCriteria.slice(0, 2).map((criterion, idx) => (
@@ -756,9 +656,11 @@ export function TftAugmentModal({
 
         <footer className="tft-modal-footer">
           <span className="tft-modal-footnote">
-            {isCompactDeck
-              ? 'Vuốt ngang để đẩy lá trên xuống đáy xấp · Đổi lại 1 lượt/lá (0₫)'
-              : 'Đổi lại 1 lượt miễn phí mỗi ô trong RAM · 0₫ · Khóa Lõi sẽ tạo Task ngay trong Vault'}
+            {selectedTopic === null
+              ? 'Chọn 1 chủ đề để mở 3 Lõi phù hợp với bậc của vòng này'
+              : isCompactDeck
+                ? 'Vuốt ngang để lật thẻ · Đổi lại 1 lượt miễn phí mỗi lá'
+                : 'Đổi lại 1 lượt miễn phí mỗi ô · Khóa Lõi sẽ thêm ngay vào Công việc'}
           </span>
         </footer>
       </div>
