@@ -15,6 +15,11 @@ import { listGoals } from './goalService'
 import { listHabitsWithEnvelopeMeta, toggleHabitDate } from './habitService'
 import { selectHomeWalletBalances } from './homeFinanceProjection'
 import {
+  buildHomeWeekStrip,
+  formatCalendarEventTime,
+  formatHomeHeroSubtitle,
+} from './homeWeekStrip'
+import {
   HOME_UNDO_TIMEOUT_MS,
   applySavedHabitToTodayList,
   applySavedTaskToDueList,
@@ -32,12 +37,6 @@ import type { SettingsModuleId } from './settings/settingsConstants'
 import { listTasksWithEnvelopeMeta, updateTask } from './taskService'
 
 const HOME_LIST_LIMIT = 5
-
-function getGreeting(hour: number): string {
-  if (hour < 12) return 'Chào buổi sáng'
-  if (hour < 18) return 'Chào buổi chiều'
-  return 'Chào buổi tối'
-}
 
 function formatShortDueDate(dateKey: string): string {
   const [year, month, day] = dateKey.split('-').map(Number)
@@ -62,6 +61,8 @@ export function DashboardSection({
   const { now, todayKey, todayWeekday, syncNow } = useLocalClock()
   const [profile, setProfile] = useState<PersonalProfile | null>(null)
   const [dueTasks, setDueTasks] = useState<TaskItem[]>([])
+  const [openTasksWithDueDate, setOpenTasksWithDueDate] = useState<TaskItem[]>([])
+  const [selectedWeekDateKey, setSelectedWeekDateKey] = useState<string | null>(null)
   const [todayHabits, setTodayHabits] = useState<HabitItem[]>([])
   const [taskEnvelopeVersions, setTaskEnvelopeVersions] = useState<Record<string, string>>({})
   const [habitEnvelopeVersions, setHabitEnvelopeVersions] = useState<Record<string, string>>({})
@@ -248,14 +249,11 @@ export function DashboardSection({
           setTaskLoadErrorState(null)
           setTaskEnvelopeVersions(result.envelopeUpdatedAtById)
           // listTasks sorts incomplete first and dueDate ascending (overdue before today)
-          setDueTasks(
-            result.tasks.filter(
-              (task) =>
-                !task.completed &&
-                Boolean(task.dueDate) &&
-                task.dueDate! <= todayKey
-            )
+          const datedOpen = result.tasks.filter(
+            (task) => !task.completed && Boolean(task.dueDate)
           )
+          setOpenTasksWithDueDate(datedOpen)
+          setDueTasks(datedOpen.filter((task) => task.dueDate! <= todayKey))
         }
       })
       .catch(() => {
@@ -575,6 +573,15 @@ export function DashboardSection({
     setDueTasks((prev) =>
       applySavedTaskToDueList(prev, saved.task, localDateKey(refreshedNow))
     )
+    setOpenTasksWithDueDate((prev) =>
+      saved.task.completed
+        ? prev.filter((item) => item.id !== saved.task.id)
+        : saved.task.dueDate
+          ? prev.some((item) => item.id === saved.task.id)
+            ? prev.map((item) => (item.id === saved.task.id ? saved.task : item))
+            : [...prev, saved.task]
+          : prev.filter((item) => item.id !== saved.task.id)
+    )
     if (saved.task.completed) {
       playSoundEffect('ping')
     }
@@ -664,6 +671,15 @@ export function DashboardSection({
         setDueTasks((prev) =>
           applySavedTaskToDueList(prev, result.task, localDateKey(refreshedNow))
         )
+        setOpenTasksWithDueDate((prev) =>
+          !result.task.completed && result.task.dueDate
+            ? prev.some((item) => item.id === result.task.id)
+              ? prev.map((item) =>
+                  item.id === result.task.id ? result.task : item
+                )
+              : [...prev, result.task]
+            : prev.filter((item) => item.id !== result.task.id)
+        )
       } else {
         setHabitEnvelopeVersions((prev) => ({
           ...prev,
@@ -727,16 +743,27 @@ export function DashboardSection({
     }
   }
 
-  const dateLabel = new Intl.DateTimeFormat('vi-VN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(now)
+  const heroSubtitle = formatHomeHeroSubtitle(now)
   const timeLabel = new Intl.DateTimeFormat('vi-VN', {
     hour: '2-digit',
     minute: '2-digit',
   }).format(now)
+
+  const weekDays = buildHomeWeekStrip({
+    now,
+    calendarEvents,
+    calendarConnected,
+    openTasks: openTasksWithDueDate,
+  })
+  const selectedWeekDay =
+    selectedWeekDateKey !== null
+      ? (weekDays.find((d) => d.dateKey === selectedWeekDateKey) ?? null)
+      : null
+
+  const handleSelectWeekDay = (dateKey: string) => {
+    playSoundEffect('topicSelect')
+    setSelectedWeekDateKey((prev) => (prev === dateKey ? null : dateKey))
+  }
 
   const visibleHabits = todayHabits.slice(0, HOME_LIST_LIMIT)
   const completedHabitCount = todayHabits.filter((habit) =>
@@ -822,19 +849,120 @@ export function DashboardSection({
   return (
     <>
       <section
-        className="surface-card dashboard-welcome dashboard-welcome-compact"
+        className="home-hero-floating"
         aria-labelledby="dashboard-welcome-heading"
       >
-        <div className="dashboard-welcome-copy">
-          <p className="dashboard-date">
-            {dateLabel} · {timeLabel}
-          </p>
-          <h2 id="dashboard-welcome-heading" className="dashboard-greeting">
-            {profile?.displayName
-              ? `${getGreeting(now.getHours())}, ${profile.displayName}`
-              : getGreeting(now.getHours())}
-          </h2>
+        <div className="home-hero-top">
+          <div className="home-hero-identity">
+            <h2 id="dashboard-welcome-heading" className="home-hero-name">
+              {profile?.displayName?.trim() || 'tbe'}
+            </h2>
+            <p className="home-hero-subtitle">{heroSubtitle}</p>
+          </div>
+          <time className="home-hero-clock" dateTime={now.toISOString()}>
+            {timeLabel}
+          </time>
         </div>
+
+        <div
+          className="home-week-strip"
+          role="group"
+          aria-label="Lịch 7 ngày trong tuần hiện tại"
+        >
+          {weekDays.map((day) => {
+            const isSelected = selectedWeekDateKey === day.dateKey
+            const dayClasses = [
+              'home-week-day-btn',
+              day.isToday ? 'home-week-day-today' : '',
+              isSelected ? 'home-week-day-selected' : '',
+              day.isPast && !day.isToday ? 'home-week-day-past' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')
+
+            return (
+              <button
+                key={day.dateKey}
+                type="button"
+                className={dayClasses}
+                aria-pressed={isSelected}
+                aria-label={`${day.fullLabel}${day.isToday ? ' (Hôm nay)' : ''}${day.hasEvents ? `, ${day.events.length} sự kiện` : ''}${day.hasTasks ? `, ${day.tasks.length} việc` : ''}`}
+                onClick={() => handleSelectWeekDay(day.dateKey)}
+              >
+                <span className="home-week-day-label">{day.shortWeekday}</span>
+                <span className="home-week-day-num">{day.dayNumber}</span>
+                <span className="home-week-dots" aria-hidden="true">
+                  {day.hasEvents && <span className="home-week-dot home-week-dot-event" />}
+                  {day.hasTasks && <span className="home-week-dot home-week-dot-task" />}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        {selectedWeekDay && (
+          <div
+            className="surface-card home-day-peek-card tft-step-enter"
+            role="region"
+            aria-label={`Chi tiết ${selectedWeekDay.fullLabel}`}
+          >
+            <div className="home-day-peek-header">
+              <div className="home-day-peek-title-wrap">
+                <strong className="home-day-peek-title">
+                  {selectedWeekDay.fullLabel}
+                </strong>
+                {selectedWeekDay.isToday && (
+                  <span className="phase-tag">Hôm nay</span>
+                )}
+              </div>
+              <div className="home-day-peek-actions">
+                <button
+                  type="button"
+                  className="dashboard-link-btn dashboard-header-link"
+                  onClick={() => onOpenModule('calendar')}
+                >
+                  Mở Lịch →
+                </button>
+                <button
+                  type="button"
+                  className="home-day-peek-close"
+                  onClick={() => setSelectedWeekDateKey(null)}
+                  aria-label="Thu gọn xem nhanh ngày"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {selectedWeekDay.events.length === 0 &&
+            selectedWeekDay.tasks.length === 0 ? (
+              <p className="home-day-peek-empty">
+                Không có sự kiện hay việc đến hạn trong ngày này.
+              </p>
+            ) : (
+              <ul className="home-day-peek-list">
+                {selectedWeekDay.events.slice(0, 4).map((event) => (
+                  <li key={`ev_${event.id}`} className="home-day-peek-item">
+                    <span className="home-week-dot home-week-dot-event" aria-hidden="true" />
+                    <span className="home-day-peek-text">
+                      {event.summary || 'Sự kiện không có tiêu đề'}
+                    </span>
+                    <span className="home-day-peek-meta">
+                      {formatCalendarEventTime(event)}
+                    </span>
+                  </li>
+                ))}
+                {selectedWeekDay.tasks.slice(0, 4).map((task) => (
+                  <li key={`tk_${task.id}`} className="home-day-peek-item">
+                    <span className="home-week-dot home-week-dot-task" aria-hidden="true" />
+                    <span className="home-day-peek-text">{task.title}</span>
+                    <span className="home-day-peek-meta">Công việc</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="dashboard-wallets dashboard-wallets-single" aria-label="Ví tiết kiệm">
@@ -975,7 +1103,9 @@ export function DashboardSection({
         </section>
       )}
 
-      {calendarConnected && todayEvents.length > 0 && (
+      {calendarConnected &&
+        todayEvents.length > 0 &&
+        selectedWeekDateKey !== todayKey && (
         <section
           className="surface-card"
           aria-labelledby="dashboard-calendar-heading"
