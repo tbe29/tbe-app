@@ -5,7 +5,6 @@ import {
   useEffect,
   useCallback,
   useRef,
-  type TouchEvent,
 } from 'react'
 import { LockGuard } from './app/LockGuard'
 import { CalendarSessionContext } from './app/CalendarSessionContext'
@@ -65,12 +64,27 @@ import {
 } from './services/backgroundPreferences'
 import {
   installSoundLifecycleHooks,
-  playSoundEffect,
   setSoundVaultUnlocked,
 } from './services/soundEngine'
+import {
+  createInitialShellNavState,
+  evaluateEdgeSwipeMove,
+  evaluateEdgeSwipeRelease,
+  getShellRouteLabel,
+  isStandalonePwaDisplay,
+  isTouchInLeftEdgeZone,
+  navigateFromTopShortcut,
+  peekParentShellRoute,
+  popOneShellLevel,
+  pushShellRoute,
+  SYSTEM_HUB_SHELL_ROUTE,
+  type EdgeSwipeAxisLock,
+  type ShellNavState,
+} from './utils/edgeSwipeBack'
 import './App.css'
 
 type AppView = 'home' | 'module' | 'system-hub'
+type NavTransitionMode = 'left' | 'right' | 'swipe-pop'
 
 interface QuickShortcutTile {
   readonly id: SettingsModuleId
@@ -137,19 +151,46 @@ function UnlockedAppShell({
     vaultMeta,
     refreshVaultState,
   } = useVault()
-  const [appView, setAppView] = useState<AppView>('home')
-  const [navDirection, setNavDirection] = useState<'left' | 'right'>('right')
-  const [settingsModule, setSettingsModule] =
-    useState<SettingsModuleId | null>(null)
-  const [enteredViaSystemHub, setEnteredViaSystemHub] = useState(false)
+  const [navState, setNavState] = useState<ShellNavState>(
+    createInitialShellNavState
+  )
+  const [navDirection, setNavDirection] =
+    useState<NavTransitionMode>('right')
+  const appView: AppView = navState.current.view
+  const settingsModule = navState.current.module
+  const enteredViaSystemHub = navState.current.enteredViaSystemHub
+  const parentRoute = peekParentShellRoute(navState)
+  const parentRouteLabel = parentRoute ? getShellRouteLabel(parentRoute) : null
+
   const [headerProfile, setHeaderProfile] = useState<PersonalProfile | null>(
     null
   )
   const [headerRpgLevel, setHeaderRpgLevel] = useState(1)
   const [headerRpgXp, setHeaderRpgXp] = useState({ current: 0, next: 100 })
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+  const [accountMenuClosing, setAccountMenuClosing] = useState(false)
+  const accountMenuCloseTimerRef = useRef<number | null>(null)
   const accountMenuRef = useRef<HTMLDivElement | null>(null)
-  const touchSwipeStartRef = useRef<{ x: number; y: number } | null>(null)
+
+  const shellRef = useRef<HTMLDivElement | null>(null)
+  const mainRef = useRef<HTMLElement | null>(null)
+  const swipeViewportRef = useRef<HTMLDivElement | null>(null)
+  const swipeStageRef = useRef<HTMLDivElement | null>(null)
+  const swipeUnderlayRef = useRef<HTMLDivElement | null>(null)
+  const swipeEdgePillRef = useRef<HTMLDivElement | null>(null)
+  const swipeAnimTimerRef = useRef<number | null>(null)
+  const swipeAnimatingRef = useRef(false)
+  const edgeGestureRef = useRef<{
+    startX: number
+    startY: number
+    startTime: number
+    lastX: number
+    lastTime: number
+    recentVelocity: number
+    shellWidth: number
+    axisLock: EdgeSwipeAxisLock
+    hapticFired: boolean
+  } | null>(null)
   const [calendarEvents, setCalendarEvents] = useState<GoogleCalendarEvent[]>(
     []
   )
@@ -368,28 +409,84 @@ function UnlockedAppShell({
     }
   }, [onProfileDisplayNameChange])
 
+  const closeAccountMenuImmediately = useCallback(() => {
+    if (accountMenuCloseTimerRef.current !== null) {
+      window.clearTimeout(accountMenuCloseTimerRef.current)
+      accountMenuCloseTimerRef.current = null
+    }
+    setAccountMenuClosing(false)
+    setAccountMenuOpen(false)
+  }, [])
+
+  const closeAccountMenuSmoothly = useCallback(() => {
+    if (!accountMenuOpen || accountMenuClosing) return
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      closeAccountMenuImmediately()
+      return
+    }
+    setAccountMenuClosing(true)
+    if (accountMenuCloseTimerRef.current !== null) {
+      window.clearTimeout(accountMenuCloseTimerRef.current)
+    }
+    accountMenuCloseTimerRef.current = window.setTimeout(() => {
+      accountMenuCloseTimerRef.current = null
+      setAccountMenuClosing(false)
+      setAccountMenuOpen(false)
+    }, 160)
+  }, [accountMenuOpen, accountMenuClosing, closeAccountMenuImmediately])
+
+  const toggleAccountMenu = useCallback(() => {
+    if (accountMenuOpen && !accountMenuClosing) {
+      closeAccountMenuSmoothly()
+      return
+    }
+    if (accountMenuCloseTimerRef.current !== null) {
+      window.clearTimeout(accountMenuCloseTimerRef.current)
+      accountMenuCloseTimerRef.current = null
+    }
+    setAccountMenuClosing(false)
+    setAccountMenuOpen(true)
+  }, [accountMenuOpen, accountMenuClosing, closeAccountMenuSmoothly])
+
+  useEffect(() => {
+    return () => {
+      if (accountMenuCloseTimerRef.current !== null) {
+        window.clearTimeout(accountMenuCloseTimerRef.current)
+      }
+      if (swipeAnimTimerRef.current !== null) {
+        window.clearTimeout(swipeAnimTimerRef.current)
+      }
+    }
+  }, [])
+
   useEffect(() => {
     if (!accountMenuOpen) return
-    const handlePointerDown = (event: MouseEvent) => {
+    const handlePointerDown = (event: MouseEvent | globalThis.TouchEvent) => {
       if (
         accountMenuRef.current &&
         !accountMenuRef.current.contains(event.target as Node)
       ) {
-        setAccountMenuOpen(false)
+        closeAccountMenuSmoothly()
       }
     }
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setAccountMenuOpen(false)
+        closeAccountMenuSmoothly()
       }
     }
     document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('touchstart', handlePointerDown, { passive: true })
     window.addEventListener('keydown', handleKeyDown)
     return () => {
       document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('touchstart', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [accountMenuOpen])
+  }, [accountMenuOpen, closeAccountMenuSmoothly])
 
   useEffect(() => {
     if (!vaultKey) {
@@ -405,95 +502,367 @@ function UnlockedAppShell({
       : 0
 
   const goHome = useCallback(() => {
-    setAccountMenuOpen(false)
+    closeAccountMenuImmediately()
     setNavDirection('right')
-    setSettingsModule(null)
-    setEnteredViaSystemHub(false)
-    setAppView('home')
-  }, [])
+    setNavState(createInitialShellNavState())
+  }, [closeAccountMenuImmediately])
 
   const openSystemHub = useCallback(() => {
-    setAccountMenuOpen(false)
+    closeAccountMenuImmediately()
     setNavDirection('left')
-    setSettingsModule(null)
-    setEnteredViaSystemHub(true)
-    setAppView('system-hub')
-  }, [])
+    setNavState(navigateFromTopShortcut(SYSTEM_HUB_SHELL_ROUTE))
+  }, [closeAccountMenuImmediately])
 
-  const openSettingsModule = useCallback((moduleId: SettingsModuleId) => {
-    setAccountMenuOpen(false)
-    setNavDirection('left')
-    setSettingsModule(moduleId)
-    setEnteredViaSystemHub(false)
-    setAppView('module')
-  }, [])
+  const openSettingsModule = useCallback(
+    (moduleId: SettingsModuleId) => {
+      closeAccountMenuImmediately()
+      setNavDirection('left')
+      setNavState(
+        navigateFromTopShortcut({
+          view: 'module',
+          module: moduleId,
+          enteredViaSystemHub: false,
+        })
+      )
+    },
+    [closeAccountMenuImmediately]
+  )
 
   const handleSettingsModuleChange = useCallback(
     (nextModule: SettingsModuleId | null) => {
       if (nextModule === null) {
         setNavDirection('right')
-        if (enteredViaSystemHub) {
-          setSettingsModule(null)
-          setAppView('system-hub')
-        } else {
-          setSettingsModule(null)
-          setAppView('home')
-        }
+        setNavState((prev) => popOneShellLevel(prev))
         return
       }
       setNavDirection('left')
-      setSettingsModule(nextModule)
-      setAppView('module')
+      setNavState((prev) =>
+        pushShellRoute(prev, {
+          view: 'module',
+          module: nextModule,
+          enteredViaSystemHub:
+            prev.current.view === 'system-hub' ||
+            prev.current.enteredViaSystemHub,
+        })
+      )
     },
-    [enteredViaSystemHub]
+    []
   )
 
-  const handleMainTouchStart = (event: TouchEvent<HTMLElement>) => {
-    if (event.touches.length !== 1) return
-    const target = event.target as HTMLElement | null
-    if (
-      target?.closest(
-        'input, textarea, select, [role="dialog"], .tft-modal-backdrop, .ai-chat-drawer, .tft-deck-stage'
-      )
-    ) {
-      touchSwipeStartRef.current = null
-      return
+  const popOneLevelFromSwipe = useCallback(() => {
+    closeAccountMenuImmediately()
+    setNavDirection('swipe-pop')
+    setNavState((prev) => popOneShellLevel(prev))
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'auto' })
     }
-    const touch = event.touches[0]
-    // Guard screen edges (>= 28px) so iOS Safari native swipe-back is never blocked
-    const vw = typeof window !== 'undefined' ? window.innerWidth : 430
-    if (touch.clientX < 28 || touch.clientX > vw - 28) {
-      touchSwipeStartRef.current = null
-      return
-    }
-    touchSwipeStartRef.current = { x: touch.clientX, y: touch.clientY }
-  }
+  }, [closeAccountMenuImmediately])
 
-  const handleMainTouchEnd = (event: TouchEvent<HTMLElement>) => {
-    const start = touchSwipeStartRef.current
-    touchSwipeStartRef.current = null
-    if (!start || event.changedTouches.length !== 1) return
-    const end = event.changedTouches[0]
-    const dx = end.clientX - start.x
-    const dy = end.clientY - start.y
-    if (Math.abs(dx) < 60 || Math.abs(dy) > 38 || Math.abs(dx) < Math.abs(dy) * 1.6) {
-      return
-    }
-    // Swipe right from any module or system hub returns smoothly to Home
-    if (dx > 0 && appView !== 'home') {
-      playSoundEffect('cardSwipe')
-      if (appView === 'module' && enteredViaSystemHub) {
-        setNavDirection('right')
-        setSettingsModule(null)
-        setAppView('system-hub')
-      } else {
-        goHome()
+  const canSwipeBackRef = useRef(false)
+  const popSwipeCallbackRef = useRef(popOneLevelFromSwipe)
+  useEffect(() => {
+    canSwipeBackRef.current = parentRoute !== null
+    popSwipeCallbackRef.current = popOneLevelFromSwipe
+  }, [parentRoute, popOneLevelFromSwipe])
+
+  // iOS/Telegram 60fps finger-tracking left-edge swipe-back (visual-only, zero audio)
+  useEffect(() => {
+    const mainEl = mainRef.current
+    if (!mainEl) return
+
+    const clearSwipeStyles = () => {
+      const viewportEl = swipeViewportRef.current
+      const stageEl = swipeStageRef.current
+      const underlayEl = swipeUnderlayRef.current
+      const pillEl = swipeEdgePillRef.current
+
+      if (viewportEl) {
+        delete viewportEl.dataset.swiping
+      }
+      if (stageEl) {
+        stageEl.style.transition = ''
+        stageEl.style.transform = ''
+        stageEl.style.opacity = ''
+      }
+      if (underlayEl) {
+        underlayEl.style.transition = ''
+        underlayEl.style.transform = ''
+        underlayEl.style.opacity = ''
+      }
+      if (pillEl) {
+        pillEl.style.transition = ''
+        pillEl.style.transform = ''
+        pillEl.style.opacity = ''
+        delete pillEl.dataset.armed
       }
     }
-  }
+
+    const prefersReducedMotion = () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    const onTouchStart = (event: globalThis.TouchEvent) => {
+      if (
+        !canSwipeBackRef.current ||
+        swipeAnimatingRef.current ||
+        event.touches.length !== 1
+      ) {
+        edgeGestureRef.current = null
+        return
+      }
+      const target = event.target as HTMLElement | null
+      if (
+        target?.closest(
+          'input, textarea, select, [contenteditable="true"], [role="dialog"], .tft-modal-backdrop, .ai-chat-drawer, .tft-deck-stage, [data-no-edge-swipe="true"]'
+        )
+      ) {
+        edgeGestureRef.current = null
+        return
+      }
+
+      const touch = event.touches[0]
+      const shellRect = shellRef.current?.getBoundingClientRect()
+      const shellLeftOffset = shellRect ? shellRect.left : 0
+      const shellWidth =
+        shellRect && shellRect.width > 0
+          ? shellRect.width
+          : window.innerWidth || 390
+
+      if (
+        !isTouchInLeftEdgeZone(touch.clientX, {
+          shellLeftOffset,
+          isStandalonePwa: isStandalonePwaDisplay(window),
+        })
+      ) {
+        edgeGestureRef.current = null
+        return
+      }
+
+      const nowTime = performance.now()
+      edgeGestureRef.current = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startTime: nowTime,
+        lastX: touch.clientX,
+        lastTime: nowTime,
+        recentVelocity: 0,
+        shellWidth,
+        axisLock: 'pending',
+        hapticFired: false,
+      }
+    }
+
+    const onTouchMove = (event: globalThis.TouchEvent) => {
+      const gesture = edgeGestureRef.current
+      if (!gesture || swipeAnimatingRef.current || event.touches.length !== 1) {
+        return
+      }
+
+      const touch = event.touches[0]
+      const nowTime = performance.now()
+      const dt = nowTime - gesture.lastTime
+      if (dt >= 12) {
+        const instVel = (touch.clientX - gesture.lastX) / dt
+        gesture.recentVelocity = gesture.recentVelocity * 0.35 + instVel * 0.65
+        gesture.lastX = touch.clientX
+        gesture.lastTime = nowTime
+      }
+
+      const evalRes = evaluateEdgeSwipeMove({
+        startX: gesture.startX,
+        startY: gesture.startY,
+        currentX: touch.clientX,
+        currentY: touch.clientY,
+        shellWidth: gesture.shellWidth,
+        currentLock: gesture.axisLock,
+      })
+      gesture.axisLock = evalRes.axisLock
+
+      if (evalRes.axisLock === 'rejected') {
+        edgeGestureRef.current = null
+        clearSwipeStyles()
+        return
+      }
+      if (evalRes.axisLock === 'pending') {
+        return
+      }
+
+      if (event.cancelable) {
+        event.preventDefault()
+      }
+
+      if (evalRes.willCommit && !gesture.hapticFired) {
+        gesture.hapticFired = true
+        try {
+          navigator.vibrate?.(8)
+        } catch {
+          // Ignore unsupported vibrate
+        }
+      } else if (!evalRes.willCommit && gesture.hapticFired) {
+        gesture.hapticFired = false
+      }
+
+      if (prefersReducedMotion()) {
+        return
+      }
+
+      const viewportEl = swipeViewportRef.current
+      const stageEl = swipeStageRef.current
+      const underlayEl = swipeUnderlayRef.current
+      const pillEl = swipeEdgePillRef.current
+
+      if (viewportEl && viewportEl.dataset.swiping !== 'true') {
+        viewportEl.dataset.swiping = 'true'
+      }
+      if (stageEl) {
+        stageEl.style.transition = 'none'
+        stageEl.style.transform = `translate3d(${evalRes.translateX}px, 0, 0)`
+      }
+      if (underlayEl) {
+        const parallaxX = Math.round((-26 * (1 - evalRes.screenProgress)) * 10) / 10
+        const scale = (0.96 + 0.04 * evalRes.screenProgress).toFixed(3)
+        underlayEl.style.transition = 'none'
+        underlayEl.style.transform = `translate3d(${parallaxX}px, 0, 0) scale(${scale})`
+        underlayEl.style.opacity = (0.35 + 0.65 * evalRes.thresholdProgress).toFixed(3)
+      }
+      if (pillEl) {
+        const pillPullX = Math.min(22, Math.round(evalRes.translateX * 0.2))
+        const pillScale = (0.86 + 0.18 * evalRes.thresholdProgress).toFixed(3)
+        pillEl.style.transition = 'none'
+        pillEl.style.transform = `translate3d(${pillPullX}px, -50%, 0) scale(${pillScale})`
+        pillEl.style.opacity = Math.min(1, evalRes.thresholdProgress * 1.25).toFixed(3)
+        pillEl.dataset.armed = evalRes.willCommit ? 'true' : 'false'
+      }
+    }
+
+    const settleBackToRest = () => {
+      if (prefersReducedMotion()) {
+        clearSwipeStyles()
+        return
+      }
+      const stageEl = swipeStageRef.current
+      const underlayEl = swipeUnderlayRef.current
+      const pillEl = swipeEdgePillRef.current
+      swipeAnimatingRef.current = true
+
+      if (stageEl) {
+        stageEl.style.transition =
+          'transform 250ms cubic-bezier(0.22, 1, 0.36, 1)'
+        stageEl.style.transform = 'translate3d(0px, 0, 0)'
+      }
+      if (underlayEl) {
+        underlayEl.style.transition =
+          'transform 250ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease'
+        underlayEl.style.transform = 'translate3d(-26px, 0, 0) scale(0.96)'
+        underlayEl.style.opacity = '0'
+      }
+      if (pillEl) {
+        pillEl.style.transition = 'opacity 180ms ease, transform 180ms ease'
+        pillEl.style.opacity = '0'
+      }
+
+      if (swipeAnimTimerRef.current !== null) {
+        window.clearTimeout(swipeAnimTimerRef.current)
+      }
+      swipeAnimTimerRef.current = window.setTimeout(() => {
+        swipeAnimTimerRef.current = null
+        swipeAnimatingRef.current = false
+        clearSwipeStyles()
+      }, 255)
+    }
+
+    const onTouchEnd = (event: globalThis.TouchEvent) => {
+      const gesture = edgeGestureRef.current
+      edgeGestureRef.current = null
+      if (!gesture || swipeAnimatingRef.current) return
+
+      if (gesture.axisLock !== 'horizontal' || event.changedTouches.length === 0) {
+        clearSwipeStyles()
+        return
+      }
+
+      const endTouch = event.changedTouches[0]
+      const elapsedMs = performance.now() - gesture.startTime
+      const release = evaluateEdgeSwipeRelease({
+        startX: gesture.startX,
+        endX: endTouch.clientX,
+        elapsedMs,
+        shellWidth: gesture.shellWidth,
+        axisLock: gesture.axisLock,
+        recentVelocityPxPerMs:
+          elapsedMs > 140 ? gesture.recentVelocity : undefined,
+      })
+
+      if (!release.committed) {
+        settleBackToRest()
+        return
+      }
+
+      if (prefersReducedMotion()) {
+        clearSwipeStyles()
+        popSwipeCallbackRef.current()
+        return
+      }
+
+      swipeAnimatingRef.current = true
+      const stageEl = swipeStageRef.current
+      const underlayEl = swipeUnderlayRef.current
+      const pillEl = swipeEdgePillRef.current
+
+      if (stageEl) {
+        stageEl.style.transition =
+          'transform 205ms cubic-bezier(0.22, 1, 0.36, 1), opacity 205ms ease'
+        stageEl.style.transform = `translate3d(${Math.round(gesture.shellWidth * 1.04)}px, 0, 0)`
+        stageEl.style.opacity = '0.94'
+      }
+      if (underlayEl) {
+        underlayEl.style.transition =
+          'transform 205ms cubic-bezier(0.22, 1, 0.36, 1), opacity 195ms ease'
+        underlayEl.style.transform = 'translate3d(0px, 0, 0) scale(1)'
+        underlayEl.style.opacity = '1'
+      }
+      if (pillEl) {
+        pillEl.style.transition = 'opacity 140ms ease, transform 140ms ease'
+        pillEl.style.opacity = '0'
+      }
+
+      if (swipeAnimTimerRef.current !== null) {
+        window.clearTimeout(swipeAnimTimerRef.current)
+      }
+      swipeAnimTimerRef.current = window.setTimeout(() => {
+        swipeAnimTimerRef.current = null
+        swipeAnimatingRef.current = false
+        clearSwipeStyles()
+        popSwipeCallbackRef.current()
+      }, 200)
+    }
+
+    const onTouchCancel = () => {
+      const gesture = edgeGestureRef.current
+      edgeGestureRef.current = null
+      if (!gesture) return
+      if (gesture.axisLock === 'horizontal') {
+        settleBackToRest()
+      } else {
+        clearSwipeStyles()
+      }
+    }
+
+    mainEl.addEventListener('touchstart', onTouchStart, { passive: true })
+    mainEl.addEventListener('touchmove', onTouchMove, { passive: false })
+    mainEl.addEventListener('touchend', onTouchEnd, { passive: true })
+    mainEl.addEventListener('touchcancel', onTouchCancel, { passive: true })
+    return () => {
+      mainEl.removeEventListener('touchstart', onTouchStart)
+      mainEl.removeEventListener('touchmove', onTouchMove)
+      mainEl.removeEventListener('touchend', onTouchEnd)
+      mainEl.removeEventListener('touchcancel', onTouchCancel)
+    }
+  }, [])
 
   return (
-    <div className="app-shell">
+    <div ref={shellRef} className="app-shell">
       <a href="#main-content" className="skip-link">
         Chuyển đến nội dung chính
       </a>
@@ -519,9 +888,9 @@ function UnlockedAppShell({
           <button
             type="button"
             className="header-avatar-trigger"
-            onClick={() => setAccountMenuOpen((open) => !open)}
+            onClick={toggleAccountMenu}
             aria-haspopup="menu"
-            aria-expanded={accountMenuOpen}
+            aria-expanded={accountMenuOpen && !accountMenuClosing}
             aria-label={`Tài khoản ${activeProfile?.displayName || 'tbe'} — mở menu điều hướng nhanh`}
           >
             {activeProfile?.avatarDataUrl ? (
@@ -546,8 +915,15 @@ function UnlockedAppShell({
 
           {accountMenuOpen && (
             <div
-              className="account-menu-popover account-menu-compact-grid"
+              className={[
+                'account-menu-popover',
+                'account-menu-compact-grid',
+                accountMenuClosing ? 'account-menu-popover-closing' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
               role="menu"
+              aria-hidden={accountMenuClosing || undefined}
               aria-label="Menu điều hướng nhanh"
             >
               {/* Tier 1: Tactician Crest Card + EXP Micro-Bar + RPG & Theme Icons */}
@@ -594,7 +970,7 @@ function UnlockedAppShell({
                     className="account-icon-pill-btn account-icon-pill-theme"
                     onClick={() => {
                       handleThemeSelect(theme === 'dark' ? 'light' : 'dark')
-                      setAccountMenuOpen(false)
+                      closeAccountMenuSmoothly()
                     }}
                     aria-label={
                       theme === 'dark'
@@ -661,7 +1037,7 @@ function UnlockedAppShell({
                   role="menuitem"
                   className="account-footer-btn account-footer-btn-danger"
                   onClick={() => {
-                    setAccountMenuOpen(false)
+                    closeAccountMenuImmediately()
                     clearRamGeminiFallbackKey()
                     lockVault('manual')
                   }}
@@ -684,85 +1060,131 @@ function UnlockedAppShell({
         }}
       >
         <main
+          ref={mainRef}
           id="main-content"
           className="app-main"
           tabIndex={-1}
-          onTouchStart={handleMainTouchStart}
-          onTouchEnd={handleMainTouchEnd}
         >
-        {(!pwaState.online || pwaState.updateAvailable) && (
-          <div className="shell-pwa-notices">
-            {!pwaState.online && (
-              <div className="pwa-offline-banner" role="status">
-                <span className="pwa-offline-pill">Ngoại tuyến</span>
-                <span className="module-item-desc">
-                  Dữ liệu cục bộ vẫn sẵn sàng; các thay đổi được lưu trong Vault trên thiết bị.
+          <div ref={swipeViewportRef} className="ios-swipe-viewport">
+            {parentRoute !== null && (
+              <div
+                ref={swipeUnderlayRef}
+                className="ios-swipe-underlay"
+                aria-hidden="true"
+              >
+                <div className="ios-swipe-underlay-card">
+                  <span className="ios-swipe-underlay-kicker">
+                    ← Quay lại 1 bậc
+                  </span>
+                  <strong className="ios-swipe-underlay-title">
+                    {parentRouteLabel}
+                  </strong>
+                  <div className="ios-swipe-underlay-skeleton" />
+                  <div className="ios-swipe-underlay-skeleton ios-swipe-underlay-skeleton-short" />
+                </div>
+              </div>
+            )}
+
+            {parentRoute !== null && (
+              <div
+                ref={swipeEdgePillRef}
+                className="ios-edge-back-pill"
+                aria-hidden="true"
+              >
+                <span className="ios-edge-back-orb">
+                  <UiIcon name="arrow-left" size={16} />
                 </span>
+                <span className="ios-edge-back-label">{parentRouteLabel}</span>
               </div>
             )}
-            {pwaState.updateAvailable && (
-              <div className="pwa-status-banner" role="status">
-                <span className="module-item-name">Có phiên bản tbe mới</span>
-                <button
-                  type="button"
-                  className="selftest-action-btn"
-                  onClick={() => void applyPendingServiceWorkerUpdate()}
-                  disabled={pwaState.isApplyingUpdate}
+
+            <div ref={swipeStageRef} className="ios-swipe-active-stage">
+              {(!pwaState.online || pwaState.updateAvailable) && (
+                <div className="shell-pwa-notices">
+                  {!pwaState.online && (
+                    <div className="pwa-offline-banner" role="status">
+                      <span className="pwa-offline-pill">Ngoại tuyến</span>
+                      <span className="module-item-desc">
+                        Dữ liệu cục bộ vẫn sẵn sàng; các thay đổi được lưu trong Vault trên thiết bị.
+                      </span>
+                    </div>
+                  )}
+                  {pwaState.updateAvailable && (
+                    <div className="pwa-status-banner" role="status">
+                      <span className="module-item-name">Có phiên bản tbe mới</span>
+                      <button
+                        type="button"
+                        className="selftest-action-btn"
+                        onClick={() => void applyPendingServiceWorkerUpdate()}
+                        disabled={pwaState.isApplyingUpdate}
+                      >
+                        {pwaState.isApplyingUpdate ? 'Đang cập nhật…' : 'Cập nhật ngay'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {appView === 'home' && (
+                <div
+                  key="view-home"
+                  className={`tab-view-stage tab-view-home-cascade tab-view-enter-${navDirection}`}
                 >
-                  {pwaState.isApplyingUpdate ? 'Đang cập nhật…' : 'Cập nhật ngay'}
-                </button>
+                  <DashboardSection
+                    onOpenModule={openSettingsModule}
+                    calendarEvents={calendarEvents}
+                    calendarConnected={calendarConnected}
+                    calendarNeedsUpdate={calendarNeedsUpdate}
+                    calendarLastSyncedAt={calendarLastSyncedAt}
+                  />
+                </div>
+              )}
+
+              {(appView === 'module' || appView === 'system-hub') && (
+                <div
+                  key={`view-settings-${settingsModule ?? 'hub'}`}
+                  className={`tab-view-stage tab-view-enter-${navDirection}`}
+                >
+                  <SettingsSection
+                    theme={theme}
+                    setTheme={handleThemeSelect}
+                    accent={accent}
+                    setAccent={handleAccentSelect}
+                    background={background}
+                    setBackground={setBackground}
+                    wallpaperDataUrl={wallpaperDataUrl}
+                    onSaveWallpaper={onSaveWallpaper}
+                    activeModule={appView === 'module' ? settingsModule : null}
+                    onActiveModuleChange={handleSettingsModuleChange}
+                    defaultSystemExpanded={
+                      appView === 'system-hub' || enteredViaSystemHub
+                    }
+                    hideBackHeader={
+                      appView === 'module' && parentRoute?.view === 'home'
+                    }
+                    backLabel={
+                      parentRouteLabel ? `← ${parentRouteLabel}` : '← Home'
+                    }
+                  />
+                </div>
+              )}
+
+              {/* Single persistent instance so in-memory Google OAuth token survives navigation */}
+              <div
+                className={
+                  appView === 'module' && settingsModule === 'calendar'
+                    ? `tab-view-stage tab-view-enter-${navDirection}`
+                    : undefined
+                }
+                hidden={!(appView === 'module' && settingsModule === 'calendar')}
+              >
+                <GoogleCalendarSection
+                  onEventsChange={handleCalendarEventsChange}
+                  onConnectionChange={handleCalendarConnectionChange}
+                  onSessionStatusChange={handleCalendarSessionStatusChange}
+                />
               </div>
-            )}
+            </div>
           </div>
-        )}
-        {appView === 'home' && (
-          <div
-            key="view-home"
-            className={`tab-view-stage tab-view-enter-${navDirection}`}
-          >
-            <DashboardSection
-              onOpenModule={openSettingsModule}
-              calendarEvents={calendarEvents}
-              calendarConnected={calendarConnected}
-              calendarNeedsUpdate={calendarNeedsUpdate}
-              calendarLastSyncedAt={calendarLastSyncedAt}
-            />
-          </div>
-        )}
-
-        {(appView === 'module' || appView === 'system-hub') && (
-          <div
-            key={`view-settings-${settingsModule ?? 'hub'}`}
-            className={`tab-view-stage tab-view-enter-${navDirection}`}
-          >
-            <SettingsSection
-              theme={theme}
-              setTheme={handleThemeSelect}
-              accent={accent}
-              setAccent={handleAccentSelect}
-              background={background}
-              setBackground={setBackground}
-              wallpaperDataUrl={wallpaperDataUrl}
-              onSaveWallpaper={onSaveWallpaper}
-              activeModule={appView === 'module' ? settingsModule : null}
-              onActiveModuleChange={handleSettingsModuleChange}
-              defaultSystemExpanded={appView === 'system-hub'}
-              hideBackHeader={appView === 'module' && !enteredViaSystemHub}
-              backLabel={enteredViaSystemHub ? '← Hệ thống' : '← Home'}
-            />
-          </div>
-        )}
-
-        {/* Single persistent instance so in-memory Google OAuth token survives navigation */}
-        <div
-          hidden={!(appView === 'module' && settingsModule === 'calendar')}
-        >
-          <GoogleCalendarSection
-            onEventsChange={handleCalendarEventsChange}
-            onConnectionChange={handleCalendarConnectionChange}
-            onSessionStatusChange={handleCalendarSessionStatusChange}
-          />
-        </div>
         </main>
 
         <Suspense fallback={null}>

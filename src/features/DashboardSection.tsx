@@ -902,6 +902,7 @@ export function DashboardSection({
 
         {selectedWeekDay && (
           <div
+            key={selectedWeekDay.dateKey}
             className="surface-card home-day-peek-card tft-step-enter"
             role="region"
             aria-label={`Chi tiết ${selectedWeekDay.fullLabel}`}

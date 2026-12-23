@@ -32,11 +32,13 @@
   --radius-full: 9999px;
   --touch-target-min: 2.75rem; /* 44px - Chuẩn Apple HIG cho iPhone */
 
-  /* Shared Motion Tokens (ui-ux-pro-max 60fps spring & deceleration curves) */
-  --motion-fast: 130ms;
-  --motion-base: 240ms;
+  /* Shared Motion Tokens (iOS 60fps damped spring & tactile bounce curves) */
+  --motion-fast: 150ms;
+  --motion-base: 300ms;
+  --motion-spring: 330ms;
   --motion-flip: 420ms;
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.4, 0.64, 1);
 
   /* Layout & iOS Safe Area Tokens */
   --app-max-width: 430px; /* Kích thước chuẩn màn hình dọc iPhone Pro Max */

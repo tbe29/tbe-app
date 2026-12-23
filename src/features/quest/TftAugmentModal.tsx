@@ -12,11 +12,19 @@ import {
   useRef,
   useState,
   type PointerEvent,
+  type TouchEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { AugmentTierEmblem, UiIcon } from '../../components/TftVisualIcons'
 import type { QuestCategory } from '../../domain/quest'
 import { playSoundEffect } from '../../services/soundEngine'
+import {
+  evaluateEdgeSwipeMove,
+  evaluateEdgeSwipeRelease,
+  isStandalonePwaDisplay,
+  isTouchInLeftEdgeZone,
+  type EdgeSwipeAxisLock,
+} from '../../utils/edgeSwipeBack'
 import {
   createSameTierAugmentRound,
   QUEST_AUGMENT_TIER_META,
@@ -139,6 +147,14 @@ export function TftAugmentModal({
   } | null>(null)
 
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
+  const modalStageRef = useRef<HTMLDivElement | null>(null)
+  const modalEdgeSwipeRef = useRef<{
+    startX: number
+    startY: number
+    startTime: number
+    stageWidth: number
+    axisLock: EdgeSwipeAxisLock
+  } | null>(null)
   const flipTimerRef = useRef<number | null>(null)
   const flyTimerRef = useRef<number | null>(null)
 
@@ -193,12 +209,112 @@ export function TftAugmentModal({
 
   const handleBackToTopics = () => {
     if (isInteracting) return
-    playSoundEffect('cardSwipe')
     setFlippingSlot(null)
     setDragX(0)
     setFlyDir(null)
     setSelectedTopic(null)
     setBoard(null)
+  }
+
+  const handleModalTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    if (isInteracting || event.touches.length !== 1) {
+      modalEdgeSwipeRef.current = null
+      return
+    }
+    const target = event.target as HTMLElement | null
+    // Keep horizontal card deck swipes dedicated to card cycling on Step 2
+    if (target?.closest('.tft-deck-stage, input, textarea, select')) {
+      modalEdgeSwipeRef.current = null
+      return
+    }
+    const touch = event.touches[0]
+    const rect = modalStageRef.current?.getBoundingClientRect()
+    const shellLeftOffset = rect ? Math.max(0, rect.left) : 0
+    const stageWidth = rect && rect.width > 0 ? rect.width : 360
+    if (
+      !isTouchInLeftEdgeZone(touch.clientX, {
+        shellLeftOffset,
+        isStandalonePwa: isStandalonePwaDisplay(
+          typeof window !== 'undefined' ? window : null
+        ),
+      })
+    ) {
+      modalEdgeSwipeRef.current = null
+      return
+    }
+    modalEdgeSwipeRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: performance.now(),
+      stageWidth,
+      axisLock: 'pending',
+    }
+  }
+
+  const handleModalTouchMove = (event: TouchEvent<HTMLDivElement>) => {
+    const g = modalEdgeSwipeRef.current
+    if (!g || isInteracting || event.touches.length !== 1) return
+    const touch = event.touches[0]
+    const res = evaluateEdgeSwipeMove({
+      startX: g.startX,
+      startY: g.startY,
+      currentX: touch.clientX,
+      currentY: touch.clientY,
+      shellWidth: g.stageWidth,
+      currentLock: g.axisLock,
+    })
+    g.axisLock = res.axisLock
+    const stageEl = modalStageRef.current
+    if (res.axisLock === 'rejected') {
+      modalEdgeSwipeRef.current = null
+      if (stageEl) {
+        stageEl.style.transition = ''
+        stageEl.style.transform = ''
+      }
+      return
+    }
+    if (res.axisLock === 'horizontal' && stageEl) {
+      stageEl.style.transition = 'none'
+      stageEl.style.transform = `translate3d(${res.translateX}px, 0, 0)`
+    }
+  }
+
+  const handleModalTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+    const g = modalEdgeSwipeRef.current
+    modalEdgeSwipeRef.current = null
+    const stageEl = modalStageRef.current
+    if (!g || g.axisLock !== 'horizontal' || event.changedTouches.length === 0) {
+      if (stageEl) {
+        stageEl.style.transition = ''
+        stageEl.style.transform = ''
+      }
+      return
+    }
+    const endTouch = event.changedTouches[0]
+    const release = evaluateEdgeSwipeRelease({
+      startX: g.startX,
+      endX: endTouch.clientX,
+      elapsedMs: performance.now() - g.startTime,
+      shellWidth: g.stageWidth,
+      axisLock: g.axisLock,
+    })
+    if (stageEl) {
+      stageEl.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+      stageEl.style.transform = 'translate3d(0px, 0, 0)'
+      window.setTimeout(() => {
+        if (stageEl) {
+          stageEl.style.transition = ''
+          stageEl.style.transform = ''
+        }
+      }, 225)
+    }
+    if (release.committed) {
+      if (selectedTopic !== null) {
+        handleBackToTopics()
+      } else {
+        onClose()
+      }
+    }
   }
 
   const handleRerollSlot = (slotIndex: SlotIdx) => {
@@ -323,11 +439,22 @@ export function TftAugmentModal({
       }}
     >
       <div
+        ref={modalStageRef}
         className={
           isCompactDeck
             ? 'tft-modal-stage tft-modal-stage-deck'
             : 'tft-modal-stage'
         }
+        onTouchStart={handleModalTouchStart}
+        onTouchMove={handleModalTouchMove}
+        onTouchEnd={handleModalTouchEnd}
+        onTouchCancel={() => {
+          modalEdgeSwipeRef.current = null
+          if (modalStageRef.current) {
+            modalStageRef.current.style.transition = ''
+            modalStageRef.current.style.transform = ''
+          }
+        }}
       >
         <header className="tft-modal-header">
           <div className="tft-modal-title-group">
