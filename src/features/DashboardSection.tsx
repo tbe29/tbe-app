@@ -32,6 +32,8 @@ import {
 import { HomeUndoRejectedError, MutationConflictError } from './mutationGuard'
 import { TftAugmentMatchSection } from './quest/TftAugmentMatchSection'
 import { playSoundEffect, primeSoundChannel } from '../services/soundEngine'
+import { useOptionalFocusTimer } from './focus/focusTimerContext'
+import { createFocusTargetFromTask } from './focus/focusTimerEngine'
 import { loadPersonalProfile } from './settings/profileService'
 import type { SettingsModuleId } from './settings/settingsConstants'
 import { listTasksWithEnvelopeMeta, updateTask } from './taskService'
@@ -58,6 +60,7 @@ export function DashboardSection({
   calendarLastSyncedAt?: string | null
 }) {
   const { repository, vaultKey, vaultMeta, refreshVaultState } = useVault()
+  const focusTimer = useOptionalFocusTimer()
   const { now, todayKey, todayWeekday, syncNow } = useLocalClock()
   const [profile, setProfile] = useState<PersonalProfile | null>(null)
   const [dueTasks, setDueTasks] = useState<TaskItem[]>([])
@@ -1193,7 +1196,7 @@ export function DashboardSection({
               {visibleTasks.map((task) => {
                 const isOverdue = Boolean(task.dueDate && task.dueDate < todayKey)
                 return (
-                  <li key={task.id} className="task-item task-item-compact">
+                  <li key={task.id} className="task-item task-item-compact home-task-focus-row">
                     <label className="task-check-row dashboard-task-check">
                       <input
                         className="task-checkbox"
@@ -1209,6 +1212,25 @@ export function DashboardSection({
                         </span>
                       )}
                     </label>
+                    {focusTimer && !task.completed && (
+                      <button
+                        type="button"
+                        className="task-focus-mini-btn"
+                        onClick={() =>
+                          focusTimer.openFocusForTarget({
+                            target: createFocusTargetFromTask({
+                              task,
+                              envelopeUpdatedAt: taskEnvelopeVersions[task.id],
+                            }),
+                            minutes: 25,
+                          })
+                        }
+                        aria-label={`Tập trung cho việc "${task.title}"`}
+                        title="Mở bộ đếm tập trung 25p"
+                      >
+                        ⏱
+                      </button>
+                    )}
                   </li>
                 )
               })}

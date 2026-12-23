@@ -19,6 +19,13 @@ import {
 import { getTacticianTier } from '../../components/tacticianTier'
 import { buildRpgProfileFromLedger, type Quest } from '../../domain/quest'
 import { playSoundEffect, primeSoundChannel } from '../../services/soundEngine'
+import { useOptionalFocusTimer } from '../focus/focusTimerContext'
+import {
+  createFocusTargetFromQuest,
+  formatFocusCountdown,
+  getRemainingFocusMs,
+  suggestFocusMinutesForQuest,
+} from '../focus/focusTimerEngine'
 import type { SettingsModuleId } from '../settings/settingsConstants'
 import {
   listAllQuestEntitiesForRpg,
@@ -61,6 +68,7 @@ export function TftAugmentMatchSection({
   onVaultMutated?: () => void
 }) {
   const { vaultKey, vaultMeta, repository, refreshVaultState } = useVault()
+  const focusTimer = useOptionalFocusTimer()
   const [persisted, setPersisted] = useState<PersistedAugmentMatchState>(() =>
     readPersistedAugmentMatch()
   )
@@ -338,6 +346,17 @@ export function TftAugmentMatchSection({
       quest.acceptanceCriteria.length > 0 &&
       checked.length >= quest.acceptanceCriteria.length
     const isExpanded = expandedActiveStage === slot.stage
+    const isThisQuestFocusing =
+      focusTimer !== null &&
+      focusTimer.state.status !== 'idle' &&
+      focusTimer.state.target.kind === 'quest' &&
+      focusTimer.state.target.id === quest.id
+    const questFocusClock =
+      isThisQuestFocusing && focusTimer
+        ? formatFocusCountdown(
+            getRemainingFocusMs(focusTimer.state, focusTimer.nowMs)
+          )
+        : null
 
     return (
       <div className={`tft-active-quest-bar tft-active-quest-${slot.tier}`}>
@@ -348,18 +367,43 @@ export function TftAugmentMatchSection({
             </span>
             <strong className="tft-active-quest-title">{quest.title}</strong>
           </div>
-          <button
-            type="button"
-            className="tft-complete-toggle-btn"
-            onClick={() =>
-              setExpandedActiveStage((curr) =>
-                curr === slot.stage ? null : slot.stage
-              )
-            }
-            aria-expanded={isExpanded}
-          >
-            {isExpanded ? 'Thu gọn' : 'Hoàn thành'}
-          </button>
+          <div className="tft-active-quest-actions">
+            {focusTimer && (
+              <button
+                type="button"
+                className={
+                  isThisQuestFocusing
+                    ? 'tft-focus-launch-btn tft-focus-launch-btn-live'
+                    : 'tft-focus-launch-btn'
+                }
+                onClick={() =>
+                  focusTimer.openFocusForTarget({
+                    target: createFocusTargetFromQuest({
+                      quest,
+                      stageCode: slot.stageCode,
+                      tier: slot.tier,
+                    }),
+                    minutes: suggestFocusMinutesForQuest(quest),
+                  })
+                }
+                aria-label={`Mở bộ đếm tập trung cho Lõi ${quest.title}`}
+              >
+                {questFocusClock ? `⏱ ${questFocusClock}` : '⏱ Tập trung'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="tft-complete-toggle-btn"
+              onClick={() =>
+                setExpandedActiveStage((curr) =>
+                  curr === slot.stage ? null : slot.stage
+                )
+              }
+              aria-expanded={isExpanded}
+            >
+              {isExpanded ? 'Thu gọn' : 'Hoàn thành'}
+            </button>
+          </div>
         </div>
 
         {isExpanded && (

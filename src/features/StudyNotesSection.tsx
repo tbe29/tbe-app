@@ -9,6 +9,7 @@ import {
   stageQuestProposal,
 } from './quest/questProposalService'
 import { useOpenSettingsModule } from './settings/SettingsNavigationContext'
+import { useOptionalFocusTimer } from './focus/focusTimerContext'
 import {
   buildStudyImprovementRawProposal,
   buildStudySessionNoteDraft,
@@ -30,6 +31,7 @@ function formatDate(iso: string): string {
 export function StudyNotesSection() {
   const { vaultKey, vaultMeta, repository, refreshVaultState } = useVault()
   const openSettingsModule = useOpenSettingsModule()
+  const focusTimer = useOptionalFocusTimer()
   const [notes, setNotes] = useState<StudyNote[]>([])
   const [envelopeVersions, setEnvelopeVersions] = useState<Record<string, string>>({})
   const [loadedGeneration, setLoadedGeneration] = useState<number | undefined>(undefined)
@@ -394,16 +396,43 @@ export function StudyNotesSection() {
                 </label>
               </div>
               <div className="selftest-button-row">
+                {focusTimer && (
+                  <button
+                    type="button"
+                    className="selftest-action-btn"
+                    onClick={() =>
+                      focusTimer.openFocusForTarget({
+                        target: {
+                          kind: 'study',
+                          id: `study_${(focusSubject || selectedSubject || 'chung').trim().toLowerCase()}_${(focusTopic || 'on_tap').trim().toLowerCase()}`,
+                          title:
+                            focusTopic.trim() ||
+                            `Học ${focusSubject.trim() || selectedSubject || subjects[0] || 'tập trung'}`,
+                          category: 'study',
+                          subject:
+                            focusSubject.trim() ||
+                            selectedSubject ||
+                            subjects[0] ||
+                            'Học tập',
+                        },
+                        minutes: focusPresetMin,
+                        autoStart: true,
+                      })
+                    }
+                  >
+                    ⏱ Bắt đầu đồng hồ TFT ({focusPresetMin}p)
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="selftest-action-btn"
+                  className={focusTimer ? 'theme-toggle-btn' : 'selftest-action-btn'}
                   onClick={() => setFocusRunning((running) => !running)}
                 >
                   {focusRunning
                     ? 'Tạm dừng'
                     : focusRemainingSec < focusPresetMin * 60 && focusRemainingSec > 0
                       ? 'Tiếp tục'
-                      : 'Bắt đầu học'}
+                      : 'Đếm tại chỗ'}
                 </button>
                 <button
                   type="button"

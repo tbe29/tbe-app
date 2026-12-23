@@ -14,6 +14,7 @@ import { ArcaneHextechBackdrop } from './components/ArcaneHextechBackdrop'
 import { TacticianTierGem, UiIcon } from './components/TftVisualIcons'
 import { getTacticianTier } from './components/tacticianTier'
 import { buildRpgProfileFromLedger } from './domain/quest'
+import { FocusTimerProvider } from './features/focus/FocusTimerProvider'
 import { DashboardSection } from './features/DashboardSection'
 import {
   GoogleCalendarSection,
@@ -1052,13 +1053,14 @@ function UnlockedAppShell({
         </div>
       </header>
 
-      <CalendarSessionContext.Provider
-        value={{
-          status: calendarSessionStatus,
-          events: calendarEvents,
-          lastSyncedAt: calendarLastSyncedAt,
-        }}
-      >
+      <FocusTimerProvider>
+        <CalendarSessionContext.Provider
+          value={{
+            status: calendarSessionStatus,
+            events: calendarEvents,
+            lastSyncedAt: calendarLastSyncedAt,
+          }}
+        >
         <main
           ref={mainRef}
           id="main-content"
@@ -1193,7 +1195,8 @@ function UnlockedAppShell({
             onOpenModule={openSettingsModule}
           />
         </Suspense>
-      </CalendarSessionContext.Provider>
+        </CalendarSessionContext.Provider>
+      </FocusTimerProvider>
     </div>
   )
 }

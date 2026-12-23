@@ -7079,12 +7079,529 @@ textarea:disabled {
   transform: scale(0.96);
 }
 
+/* ==========================================================================
+   V10 — TFT Focus Timer / Pomodoro Overlay & Persistent Mini-Pill
+   ========================================================================== */
+
+.tft-active-quest-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.tft-focus-launch-btn {
+  min-height: 2.25rem;
+  padding: 0 0.72rem;
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--rpg-cyan) 52%, var(--border-subtle));
+  background: color-mix(in srgb, var(--rpg-cyan-soft) 95%, transparent);
+  color: var(--rpg-cyan);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease;
+}
+
+.tft-focus-launch-btn-live {
+  border-color: var(--rpg-gold);
+  background: color-mix(in srgb, var(--rpg-gold-soft) 95%, transparent);
+  color: var(--rpg-gold);
+}
+
+.tft-focus-launch-btn:active {
+  transform: scale(0.95);
+}
+
+.home-task-focus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.home-task-focus-row .dashboard-task-check {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.task-focus-mini-btn {
+  flex-shrink: 0;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  color: var(--rpg-cyan);
+  font-size: 0.85rem;
+  display: grid;
+  place-items: center;
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
+}
+
+.task-focus-mini-btn:hover {
+  border-color: var(--rpg-cyan);
+  background: var(--rpg-cyan-soft);
+}
+
+.task-focus-mini-btn:active {
+  transform: scale(0.92);
+}
+
+/* Floating Mini-Pill perched cleanly above bottom-right AI FAB */
+.focus-mini-pill-root {
+  position: fixed;
+  right: max(var(--space-3), calc((100vw - var(--app-max-width)) / 2 + var(--space-3)));
+  bottom: calc(4.75rem + var(--safe-bottom));
+  z-index: 39;
+  pointer-events: none;
+  animation: iosCardSpringRise 260ms var(--ease-spring) both;
+}
+
+.focus-mini-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.24rem 0.3rem 0.24rem 0.65rem;
+  border-radius: var(--radius-full);
+  background: var(--bg-popover-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid color-mix(in srgb, var(--rpg-gold) 52%, var(--border-strong));
+  box-shadow:
+    0 10px 26px rgba(2, 6, 18, 0.42),
+    0 0 0 1px color-mix(in srgb, var(--rpg-cyan) 18%, transparent);
+  color: var(--text-primary);
+  max-width: min(260px, calc(100vw - 2rem));
+}
+
+.focus-mini-pill-running {
+  border-color: color-mix(in srgb, var(--rpg-cyan) 68%, var(--border-strong));
+}
+
+.focus-mini-pill-completed {
+  border-color: var(--rpg-gold);
+  box-shadow:
+    0 0 0 3px rgba(200, 170, 110, 0.22),
+    0 10px 26px rgba(2, 6, 18, 0.45);
+}
+
+.focus-mini-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  min-width: 0;
+  min-height: 2.2rem;
+  padding-right: 0.25rem;
+  text-align: left;
+  transition: transform var(--motion-fast) var(--ease-spring);
+}
+
+.focus-mini-pill-main:active {
+  transform: scale(0.97);
+}
+
+.focus-mini-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--radius-full);
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.focus-mini-dot-live {
+  background: #22d3ee;
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.85);
+  animation: focusPulseDot 1.6s ease-in-out infinite;
+}
+
+.focus-mini-dot-done {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.9);
+}
+
+@keyframes focusPulseDot {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.28);
+    opacity: 0.72;
+  }
+}
+
+.focus-mini-clock {
+  font-size: 0.86rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.focus-mini-title {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 7.2rem;
+}
+
+.focus-mini-toggle-btn {
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 0.68rem;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    background-color var(--motion-fast) ease;
+}
+
+.focus-mini-toggle-btn:active {
+  transform: scale(0.92);
+}
+
+/* Focus Timer Full Modal (TFT Hextech Circular Dial) */
+.focus-modal-stage {
+  max-width: 420px;
+}
+
+.focus-modal-title {
+  font-size: clamp(1.02rem, 3.6vw, 1.28rem);
+  line-height: 1.3;
+}
+
+.focus-dial-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 0.35rem 0 0.25rem;
+}
+
+.focus-dial-shell {
+  position: relative;
+  width: 204px;
+  height: 204px;
+  border-radius: var(--radius-full);
+  display: grid;
+  place-items: center;
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(10, 200, 185, 0.14),
+    rgba(9, 17, 31, 0.6) 68%
+  );
+  box-shadow:
+    inset 0 0 28px rgba(10, 200, 185, 0.12),
+    0 12px 32px rgba(2, 6, 18, 0.5);
+}
+
+.focus-dial-prismatic {
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(232, 121, 249, 0.16),
+    rgba(9, 17, 31, 0.65) 68%
+  );
+}
+
+.focus-dial-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.focus-dial-track {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.2);
+  stroke-width: 7;
+}
+
+.focus-dial-progress {
+  fill: none;
+  stroke: #e2c88d;
+  stroke-width: 7;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 480ms linear;
+  filter: drop-shadow(0 0 8px rgba(226, 200, 141, 0.55));
+}
+
+.focus-dial-progress-silver {
+  stroke: #cbd5e1;
+  filter: drop-shadow(0 0 8px rgba(203, 213, 225, 0.5));
+}
+
+.focus-dial-progress-prismatic {
+  stroke: #e879f9;
+  filter: drop-shadow(0 0 10px rgba(232, 121, 249, 0.65));
+}
+
+.focus-dial-center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.22rem;
+}
+
+.focus-dial-clock {
+  font-size: 2.35rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+  text-shadow: 0 2px 14px rgba(2, 8, 23, 0.65);
+}
+
+.focus-dial-status {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.focus-dial-status-live {
+  color: #22d3ee;
+}
+
+.focus-dial-status-done {
+  color: #fbbf24;
+}
+
+.focus-config-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.focus-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.focus-preset-chip {
+  min-height: 2.2rem;
+  padding: 0 0.72rem;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 27, 46, 0.78);
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
+}
+
+.focus-preset-chip-active {
+  border-color: #e2c88d;
+  background: rgba(200, 170, 110, 0.2);
+  color: #fef3c7;
+}
+
+.focus-preset-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.focus-preset-chip:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.focus-ambient-btn {
+  min-height: 2.2rem;
+  padding: 0 0.75rem;
+  border-radius: var(--radius-full);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 27, 46, 0.78);
+  color: #cbd5e1;
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
+}
+
+.focus-ambient-btn-on {
+  border-color: rgba(34, 211, 238, 0.72);
+  background: rgba(10, 200, 185, 0.18);
+  color: #a5f3fc;
+}
+
+.focus-ambient-btn:active {
+  transform: scale(0.95);
+}
+
+.focus-ambient-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: var(--radius-full);
+  background: #64748b;
+}
+
+.focus-ambient-btn-on .focus-ambient-dot {
+  background: #22d3ee;
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.85);
+}
+
+.focus-controls-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.focus-primary-row {
+  display: flex;
+}
+
+.focus-primary-row > button {
+  width: 100%;
+}
+
+.focus-pause-btn {
+  min-height: 2.9rem;
+  padding: 0 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  background: rgba(10, 200, 185, 0.16);
+  color: #cffafe;
+  font-size: 0.92rem;
+  font-weight: 750;
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    background-color var(--motion-fast) ease;
+}
+
+.focus-pause-btn:active {
+  transform: scale(0.97);
+}
+
+.focus-secondary-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.focus-secondary-btn {
+  flex: 1 1 auto;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 27, 46, 0.7);
+  color: #cbd5e1;
+  font-size: 0.8rem;
+  font-weight: 650;
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    border-color var(--motion-fast) ease;
+}
+
+.focus-secondary-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.focus-secondary-danger {
+  border-color: rgba(251, 113, 133, 0.36);
+  color: #fda4af;
+}
+
+.focus-complete-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.focus-complete-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-md);
+  background: rgba(200, 170, 110, 0.14);
+  border: 1px solid rgba(200, 170, 110, 0.42);
+  color: #fef3c7;
+}
+
+.focus-complete-banner strong {
+  display: block;
+  font-size: 0.88rem;
+}
+
+.focus-complete-banner p {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+  margin-top: 0.15rem;
+}
+
+.focus-complete-criteria {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.focus-log-study-check {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-md);
+  background: rgba(15, 27, 46, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  font-size: 0.8rem;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.focus-complete-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tft-step-enter,
   .tab-view-enter-swipe-pop,
   .settings-module-content > *,
   .tab-view-home-cascade > *,
-  .account-menu-popover-closing {
+  .account-menu-popover-closing,
+  .focus-mini-pill-root,
+  .focus-mini-dot-live {
     animation: none !important;
   }
   .tft-topic-choice-card,
@@ -7102,6 +7619,13 @@ textarea:disabled {
   .home-day-peek-close,
   .tft-modal-close-btn,
   .tft-select-btn,
+  .tft-focus-launch-btn,
+  .task-focus-mini-btn,
+  .focus-preset-chip,
+  .focus-ambient-btn,
+  .focus-pause-btn,
+  .focus-secondary-btn,
+  .focus-dial-progress,
   .sound-preview-btn {
     transition: none !important;
   }
