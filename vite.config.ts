@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -109,7 +111,7 @@ export function buildServiceWorkerSource(version: string, urls: string[]): strin
     "  if (request.method !== 'GET' || url.origin !== self.location.origin) return false",
     "  if (url.pathname === '/sw.js' || url.pathname.startsWith('/src/') || url.pathname.startsWith('/@') || url.pathname.startsWith('/node_modules/')) return false",
     "  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') return true",
-    "  return url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname === '/manifest.webmanifest' || url.pathname === '/favicon.svg'",
+    "  return url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/sounds/') || url.pathname === '/manifest.webmanifest' || url.pathname === '/favicon.svg'",
     '}',
     'async function pruneOutdatedCaches() {',
     '  const deleted = []',
@@ -203,7 +205,16 @@ function myLifePwaPlugin(): Plugin {
         .filter((name) => name.startsWith('assets/') && (name.endsWith('.js') || name.endsWith('.css')))
         .map((name) => '/' + name)
         .sort()
-      const version = Date.now().toString(36) + '-' + assets.join('|').length.toString(36)
+      const soundsDir = path.resolve(process.cwd(), 'public', 'sounds')
+      const soundAssets = fs.existsSync(soundsDir)
+        ? fs
+            .readdirSync(soundsDir)
+            .filter((name) => name.endsWith('.wav') || name.endsWith('.mp3'))
+            .map((name) => '/sounds/' + name)
+            .sort()
+        : []
+      const version =
+        Date.now().toString(36) + '-' + (assets.join('|').length + soundAssets.length).toString(36)
       const precache = [
         '/',
         '/index.html',
@@ -213,6 +224,7 @@ function myLifePwaPlugin(): Plugin {
         '/icons/apple-touch-icon.png',
         '/icons/icon-192.png',
         '/icons/icon-512.png',
+        ...soundAssets,
         ...assets,
       ]
       this.emitFile({

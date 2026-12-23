@@ -6341,6 +6341,108 @@ textarea:disabled {
   transform: scale(0.96);
 }
 
+.sound-slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sound-slot-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-surface-subtle) 82%, transparent);
+}
+
+.sound-slot-play-btn {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch-target-min);
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  text-align: left;
+  transition: transform var(--motion-fast) var(--ease-spring);
+}
+
+.sound-slot-play-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.sound-slot-play-icon {
+  width: 1.9rem;
+  height: 1.9rem;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  background: var(--rpg-gold-soft);
+  border: 1px solid color-mix(in srgb, var(--rpg-gold) 40%, transparent);
+  color: var(--rpg-gold);
+}
+
+.sound-slot-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.sound-slot-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.sound-slot-meta {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sound-slot-meta-custom {
+  color: var(--rpg-cyan);
+  font-weight: 600;
+}
+
+.sound-slot-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.sound-slot-action-btn,
+.sound-slot-reset-btn {
+  min-height: 2.25rem;
+  padding: 0 0.62rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  transition: transform var(--motion-fast) var(--ease-spring);
+}
+
+.sound-slot-reset-btn {
+  color: var(--danger-text);
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+
+.sound-slot-action-btn:active:not(:disabled),
+.sound-slot-reset-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tft-step-enter {
     animation: none !important;

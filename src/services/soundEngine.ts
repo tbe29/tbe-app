@@ -12,6 +12,29 @@
  */
 
 import type { QuestAugmentTier } from '../features/quest/questAugmentService'
+import {
+  deleteCustomSound,
+  loadAllCustomSoundRecords,
+  saveCustomSoundFile,
+  type CustomSoundMeta,
+  type CustomSoundSlotId,
+} from './customSoundStore'
+
+export const DEFAULT_SOUND_ASSET_PATHS: Readonly<
+  Record<SoundEffectName | 'augmentLockPrismatic' | 'ambient', string>
+> = {
+  augmentOpen: '/sounds/augment-open.wav',
+  reroll: '/sounds/reroll.wav',
+  augmentLock: '/sounds/augment-lock.wav',
+  augmentLockPrismatic: '/sounds/augment-lock-prismatic.wav',
+  levelUp: '/sounds/level-up.wav',
+  ping: '/sounds/ping.wav',
+  pingMissing: '/sounds/ping-missing.wav',
+  cardSwipe: '/sounds/card-swipe.wav',
+  topicSelect: '/sounds/topic-select.wav',
+  questComplete: '/sounds/quest-complete.wav',
+  ambient: '/sounds/ambient.wav',
+}
 
 export const SOUND_PREFERENCE_KEY = 'mylife.sound.v1'
 const VERSION = 1
@@ -700,6 +723,9 @@ interface NavigatorWithAudioSession extends Navigator {
 }
 
 const wavUrlCache = new Map<string, string>()
+const customSoundUrlMap = new Map<CustomSoundSlotId, string>()
+let customSoundMetas: Partial<Record<CustomSoundSlotId, CustomSoundMeta>> = {}
+let customSoundsHydrated = false
 let silentUnlockUrl: string | null = null
 let sfxPool: HTMLAudioElement[] = []
 let sfxPoolCursor = 0
@@ -709,6 +735,124 @@ let isVaultUnlockedForAmbient = false
 let lifecycleHookInstalled = false
 
 const prefListeners = new Set<(prefs: SoundPreferences) => void>()
+const customMetaListeners = new Set<
+  (metas: Partial<Record<CustomSoundSlotId, CustomSoundMeta>>) => void
+>()
+
+function emitCustomSoundMetas(): void {
+  const copy = { ...customSoundMetas }
+  for (const listener of customMetaListeners) {
+    listener(copy)
+  }
+}
+
+export function getCustomSoundMetasSnapshot(): Partial<
+  Record<CustomSoundSlotId, CustomSoundMeta>
+> {
+  return { ...customSoundMetas }
+}
+
+export function subscribeCustomSoundMetas(
+  listener: (metas: Partial<Record<CustomSoundSlotId, CustomSoundMeta>>) => void
+): () => void {
+  customMetaListeners.add(listener)
+  return () => {
+    customMetaListeners.delete(listener)
+  }
+}
+
+function revokeBlobUrl(url: string | undefined): void {
+  if (url && url.startsWith('blob:') && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+    try {
+      URL.revokeObjectURL(url)
+    } catch {
+      // Ignore revoke errors
+    }
+  }
+}
+
+function arrayBufferToAudioUrl(data: ArrayBuffer, mimeType: string): string {
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    return URL.createObjectURL(new Blob([data], { type: mimeType }))
+  }
+  const bytes = new Uint8Array(data)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return `data:${mimeType};base64,${btoa(binary)}`
+}
+
+/** Tải danh sách tệp âm thanh tự gắn từ IndexedDB cục bộ vào bộ nhớ RAM. */
+export async function hydrateCustomSoundsFromDevice(): Promise<
+  Partial<Record<CustomSoundSlotId, CustomSoundMeta>>
+> {
+  if (customSoundsHydrated) return getCustomSoundMetasSnapshot()
+  customSoundsHydrated = true
+  try {
+    const records = await loadAllCustomSoundRecords()
+    const nextMetas: Partial<Record<CustomSoundSlotId, CustomSoundMeta>> = {}
+    for (const rec of records) {
+      revokeBlobUrl(customSoundUrlMap.get(rec.slotId))
+      customSoundUrlMap.set(rec.slotId, arrayBufferToAudioUrl(rec.data, rec.mimeType))
+      nextMetas[rec.slotId] = {
+        slotId: rec.slotId,
+        fileName: rec.fileName,
+        mimeType: rec.mimeType,
+        sizeBytes: rec.sizeBytes,
+        updatedAt: rec.updatedAt,
+      }
+    }
+    customSoundMetas = nextMetas
+    emitCustomSoundMetas()
+    if (customSoundUrlMap.has('ambient') && ambientAudioEl) {
+      reloadAmbientSource()
+    }
+  } catch {
+    // Keep CC0 defaults if IndexedDB is unavailable
+  }
+  return getCustomSoundMetasSnapshot()
+}
+
+export async function uploadCustomSoundForSlot(
+  slotId: CustomSoundSlotId,
+  file: File
+): Promise<CustomSoundMeta> {
+  const { meta, record } = await saveCustomSoundFile(slotId, file)
+  revokeBlobUrl(customSoundUrlMap.get(slotId))
+  customSoundUrlMap.set(slotId, arrayBufferToAudioUrl(record.data, record.mimeType))
+  customSoundMetas = { ...customSoundMetas, [slotId]: meta }
+  customSoundsHydrated = true
+  emitCustomSoundMetas()
+  if (slotId === 'ambient') {
+    reloadAmbientSource()
+  }
+  return meta
+}
+
+export async function resetCustomSoundForSlot(
+  slotId: CustomSoundSlotId
+): Promise<void> {
+  await deleteCustomSound(slotId)
+  revokeBlobUrl(customSoundUrlMap.get(slotId))
+  customSoundUrlMap.delete(slotId)
+  const next = { ...customSoundMetas }
+  delete next[slotId]
+  customSoundMetas = next
+  emitCustomSoundMetas()
+  if (slotId === 'ambient') {
+    reloadAmbientSource()
+  }
+}
+
+function reloadAmbientSource(): void {
+  const wasPlaying = Boolean(ambientAudioEl && !ambientAudioEl.paused)
+  pauseAmbientAudio()
+  ambientAudioEl = null
+  if (wasPlaying || getActivePrefs().ambientEnabled) {
+    syncAmbientState()
+  }
+}
 
 function getActivePrefs(): SoundPreferences {
   if (!cachedPrefs) {
@@ -807,6 +951,50 @@ function ensureSfxPool(): HTMLAudioElement[] {
   return sfxPool
 }
 
+function canUseStaticAssets(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.location !== 'undefined' &&
+    /^https?:$/.test(window.location.protocol)
+  )
+}
+
+function resolveEffectAudioSources(
+  name: SoundEffectName,
+  tier: QuestAugmentTier = 'gold'
+): { primary: string; fallback: string } {
+  const fallback = getEffectWavUrl(name, tier)
+
+  // 1. User custom uploaded audio file takes highest priority
+  const customSlot = name as CustomSoundSlotId
+  const customUrl = customSoundUrlMap.get(customSlot)
+  if (customUrl) {
+    return { primary: customUrl, fallback }
+  }
+
+  // 2. Studio-mastered CC0 static WAV asset in public/sounds/
+  if (canUseStaticAssets()) {
+    const assetPath =
+      name === 'augmentLock' && tier === 'prismatic'
+        ? DEFAULT_SOUND_ASSET_PATHS.augmentLockPrismatic
+        : DEFAULT_SOUND_ASSET_PATHS[name]
+    return { primary: assetPath, fallback }
+  }
+
+  // 3. Offline synth WAV fallback (e.g. Node/Vitest or file://)
+  return { primary: fallback, fallback }
+}
+
+function resolveAmbientAudioSources(): { primary: string; fallback: string } {
+  const fallback = getAmbientWavUrl()
+  const customUrl = customSoundUrlMap.get('ambient')
+  if (customUrl) return { primary: customUrl, fallback }
+  if (canUseStaticAssets()) {
+    return { primary: DEFAULT_SOUND_ASSET_PATHS.ambient, fallback }
+  }
+  return { primary: fallback, fallback }
+}
+
 export function getSoundEngineStatus(): 'ready' | 'unavailable' {
   return canUseHtmlAudio() ? 'ready' : 'unavailable'
 }
@@ -879,6 +1067,7 @@ export function installSoundLifecycleHooks(): () => void {
   window.addEventListener('pointerdown', onUserGesture, { passive: true })
   window.addEventListener('touchstart', onUserGesture, { passive: true })
   document.addEventListener('visibilitychange', onVisibilityChange)
+  void hydrateCustomSoundsFromDevice()
 
   return () => {
     lifecycleHookInstalled = false
@@ -921,7 +1110,7 @@ export function playSoundEffect(
   const el = pool[sfxPoolCursor % pool.length]
   sfxPoolCursor = (sfxPoolCursor + 1) % pool.length
 
-  const url = getEffectWavUrl(name, options?.tier ?? 'gold')
+  const { primary, fallback } = resolveEffectAudioSources(name, options?.tier ?? 'gold')
   const vol = Math.max(
     0.1,
     Math.min(
@@ -930,33 +1119,44 @@ export function playSoundEffect(
     )
   )
 
-  try {
-    el.pause()
-    if (el.src !== url) {
-      el.src = url
+  const attemptPlay = (srcUrl: string, allowFallback: boolean) => {
+    try {
+      el.pause()
+      if (el.src !== srcUrl) {
+        el.src = srcUrl
+      }
+      el.currentTime = 0
+      el.volume = vol
+      const playPromise = el.play()
+      if (playPromise && typeof playPromise.then === 'function') {
+        void playPromise
+          .then(() => {
+            options?.onOutcome?.({ ok: true })
+          })
+          .catch((err: unknown) => {
+            if (allowFallback && fallback !== srcUrl) {
+              attemptPlay(fallback, false)
+              return
+            }
+            const msg =
+              err instanceof Error ? `${err.name}: ${err.message}` : 'Trình duyệt chặn phát âm thanh'
+            options?.onOutcome?.({ ok: false, reason: msg })
+          })
+      } else {
+        options?.onOutcome?.({ ok: true })
+      }
+    } catch (err) {
+      if (allowFallback && fallback !== srcUrl) {
+        attemptPlay(fallback, false)
+        return
+      }
+      const msg = err instanceof Error ? err.message : 'Lỗi phát âm thanh'
+      options?.onOutcome?.({ ok: false, reason: msg })
     }
-    el.currentTime = 0
-    el.volume = vol
-    const playPromise = el.play()
-    if (playPromise && typeof playPromise.then === 'function') {
-      void playPromise
-        .then(() => {
-          options?.onOutcome?.({ ok: true })
-        })
-        .catch((err: unknown) => {
-          const msg =
-            err instanceof Error ? `${err.name}: ${err.message}` : 'Trình duyệt chặn phát âm thanh'
-          options?.onOutcome?.({ ok: false, reason: msg })
-        })
-    } else {
-      options?.onOutcome?.({ ok: true })
-    }
-    return true
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Lỗi phát âm thanh'
-    options?.onOutcome?.({ ok: false, reason: msg })
-    return false
   }
+
+  attemptPlay(primary, true)
+  return true
 }
 
 // ── Seamless Loop Ambient Audio ──────────────────────────────────────────────
@@ -990,12 +1190,13 @@ export function syncAmbientState(onOutcome?: (result: PlaySoundResult) => void):
   }
 
   requestIosPlaybackAudioSession()
+  const { primary, fallback } = resolveAmbientAudioSources()
   if (!ambientAudioEl) {
-    ambientAudioEl = new Audio(getAmbientWavUrl())
+    ambientAudioEl = new Audio(primary)
     ambientAudioEl.loop = true
     ambientAudioEl.preload = 'auto'
   }
-  ambientAudioEl.volume = Math.max(0.05, Math.min(1, (prefs.ambientVolume / 100) * 0.55))
+  ambientAudioEl.volume = Math.max(0.05, Math.min(1, (prefs.ambientVolume / 100) * 0.6))
 
   if (ambientAudioEl.paused) {
     try {
@@ -1004,6 +1205,20 @@ export function syncAmbientState(onOutcome?: (result: PlaySoundResult) => void):
         void p
           .then(() => onOutcome?.({ ok: true }))
           .catch((err: unknown) => {
+            if (ambientAudioEl && ambientAudioEl.src !== fallback) {
+              ambientAudioEl.src = fallback
+              void ambientAudioEl
+                .play()
+                .then(() => onOutcome?.({ ok: true }))
+                .catch(() => {
+                  const msg =
+                    err instanceof Error
+                      ? `${err.name}: ${err.message}`
+                      : 'Cần chạm màn hình để bật nhạc nền'
+                  onOutcome?.({ ok: false, reason: msg })
+                })
+              return
+            }
             const msg =
               err instanceof Error ? `${err.name}: ${err.message}` : 'Cần chạm màn hình để bật nhạc nền'
             onOutcome?.({ ok: false, reason: msg })
@@ -1027,16 +1242,19 @@ export function __resetSoundEngineForTests(): void {
   sfxPool = []
   sfxPoolCursor = 0
   for (const url of wavUrlCache.values()) {
-    if (url.startsWith('blob:') && typeof URL !== 'undefined' && URL.revokeObjectURL) {
-      URL.revokeObjectURL(url)
-    }
+    revokeBlobUrl(url)
   }
   wavUrlCache.clear()
-  if (silentUnlockUrl?.startsWith('blob:') && typeof URL !== 'undefined' && URL.revokeObjectURL) {
-    URL.revokeObjectURL(silentUnlockUrl)
+  for (const url of customSoundUrlMap.values()) {
+    revokeBlobUrl(url)
   }
+  customSoundUrlMap.clear()
+  customSoundMetas = {}
+  customSoundsHydrated = false
+  revokeBlobUrl(silentUnlockUrl ?? undefined)
   silentUnlockUrl = null
   cachedPrefs = null
   isVaultUnlockedForAmbient = false
   prefListeners.clear()
+  customMetaListeners.clear()
 }

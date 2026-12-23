@@ -1,0 +1,11 @@
+tbe / MyLife — Default Game Sound Effects & Ambient Assets
+
+All bundled audio assets in this directory are mastered from Creative Commons
+Zero (CC0 1.0 Universal — Public Domain) studio audio packs created by Kenney:
+- Kenney Interface Sounds (CC0 1.0)
+- Kenney RPG Audio (CC0 1.0)
+- Kenney Impact Sounds (CC0 1.0)
+- Kenney Music Jingles (CC0 1.0)
+
+Source: https://kenney.nl/assets
+License: https://creativecommons.org/publicdomain/zero/1.0/
