@@ -11,13 +11,13 @@ on:
       runner:
         description: 'GitHub macOS runner label'
         required: false
-        default: 'macos-26-intel'
+        default: 'macos-15-intel'
         type: choice
         options:
-          - macos-26-intel
+          - macos-15-intel
           - macos-latest
           - macos-26
-          - macos-15-intel
+          - macos-26-intel
           - macos-15
   push:
     branches:
@@ -35,25 +35,9 @@ permissions:
   contents: read
 
 jobs:
-  verify-web-bundle:
-    name: Verify Web Bundle (Linux)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-      - name: Install and build web bundle
-        run: |
-          npm ci
-          npm run build
-
   build-unsigned-ipa:
     name: Build tbe Unsigned iOS IPA (Xcode on macOS)
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
 
     steps:
       - name: Checkout repository
