@@ -30,7 +30,7 @@ concurrency:
 jobs:
   build-unsigned-ipa:
     name: Build tbe Unsigned iOS IPA (Xcode on macOS)
-    runs-on: macos-15
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
