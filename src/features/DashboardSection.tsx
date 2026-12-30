@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { useVault } from '../app/vaultContextInstance'
+import { RollingDigits } from '../components/LucianMotionPrimitives'
 import { useLocalClock } from '../hooks/useLocalClock'
 import type {
   GoalItem,
@@ -849,6 +850,19 @@ export function DashboardSection({
     )
   }
 
+  const handleGlowPointerMove = useCallback((event: PointerEvent<HTMLElement>) => {
+    const el = event.currentTarget
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    el.style.setProperty('--mx', `${Math.round(event.clientX - rect.left)}px`)
+    el.style.setProperty('--my', `${Math.round(event.clientY - rect.top)}px`)
+    el.style.setProperty('--glow-o', '1')
+  }, [])
+
+  const handleGlowPointerLeave = useCallback((event: PointerEvent<HTMLElement>) => {
+    event.currentTarget.style.setProperty('--glow-o', '0')
+  }, [])
+
   return (
     <>
       <section
@@ -973,8 +987,10 @@ export function DashboardSection({
         {walletBalances ? (
           <button
             type="button"
-            className="dashboard-wallet dashboard-wallet-savings dashboard-wallet-btn dashboard-wallet-full"
+            className="dashboard-wallet dashboard-wallet-savings dashboard-wallet-btn dashboard-wallet-full lucian-glow-card"
             onClick={() => onOpenModule('finance')}
+            onPointerMove={handleGlowPointerMove}
+            onPointerLeave={handleGlowPointerLeave}
             aria-label={`Mở Ví tiết kiệm — ${new Intl.NumberFormat('vi-VN').format(walletBalances.savings)} đồng`}
           >
             <span className="dashboard-wallet-header">
@@ -984,14 +1000,18 @@ export function DashboardSection({
               </span>
             </span>
             <strong>
-              {new Intl.NumberFormat('vi-VN').format(walletBalances.savings)}₫
+              <RollingDigits
+                value={`${new Intl.NumberFormat('vi-VN').format(walletBalances.savings)}₫`}
+              />
             </strong>
           </button>
         ) : (
           <button
             type="button"
-            className="dashboard-wallet dashboard-wallet-savings dashboard-wallet-btn dashboard-wallet-full"
+            className="dashboard-wallet dashboard-wallet-savings dashboard-wallet-btn dashboard-wallet-full lucian-glow-card"
             onClick={() => onOpenModule('finance')}
+            onPointerMove={handleGlowPointerMove}
+            onPointerLeave={handleGlowPointerLeave}
           >
             <span className="dashboard-wallet-header">
               <span>Ví tiết kiệm</span>

@@ -204,6 +204,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
           <div
             className={[
               'focus-mini-pill',
+              'lucian-dynamic-island',
               state.status === 'running' ? 'focus-mini-pill-running' : '',
               state.status === 'completed' ? 'focus-mini-pill-completed' : '',
             ]
@@ -216,16 +217,22 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
               onClick={openFocusOverlay}
               aria-label={`Mở đồng hồ tập trung — ${state.target.title} còn ${countdownText}`}
             >
-              <span
-                className={
-                  state.status === 'running'
-                    ? 'focus-mini-dot focus-mini-dot-live'
-                    : state.status === 'completed'
+              {state.status === 'running' ? (
+                <span className="lucian-island-eq" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              ) : (
+                <span
+                  className={
+                    state.status === 'completed'
                       ? 'focus-mini-dot focus-mini-dot-done'
                       : 'focus-mini-dot'
-                }
-                aria-hidden="true"
-              />
+                  }
+                  aria-hidden="true"
+                />
+              )}
               <span className="focus-mini-clock">
                 {state.status === 'completed' ? 'Xong!' : countdownText}
               </span>

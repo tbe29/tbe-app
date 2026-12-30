@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useCalendarSession } from '../../app/CalendarSessionContext'
 import { useVault } from '../../app/vaultContextInstance'
+import {
+  AiThinkingShimmer,
+  AiVoiceOrbMark,
+} from '../../components/LucianMotionPrimitives'
 import { UiIcon } from '../../components/TftVisualIcons'
 import {
   askGeminiZeroContextViaProxy,
@@ -351,6 +355,15 @@ export function FloatingAiChatWidget({
                 )}
               </article>
             ))}
+            {isSending && (
+              <AiThinkingShimmer
+                label={
+                  chatMode === 'gemini'
+                    ? 'Gemini đang suy nghĩ…'
+                    : 'Đang phân tích…'
+                }
+              />
+            )}
             <div ref={listEndRef} />
           </div>
 
@@ -396,7 +409,19 @@ export function FloatingAiChatWidget({
           })
         }}
       >
-        <UiIcon name={isOpen ? 'close' : 'sparkles'} size={17} />
+        {isOpen ? (
+          <UiIcon name="close" size={17} />
+        ) : (
+          <AiVoiceOrbMark
+            state={
+              isEmergencyStopped
+                ? 'stopped'
+                : isSending
+                  ? 'thinking'
+                  : 'idle'
+            }
+          />
+        )}
         <span className="ai-chat-fab-label">{isOpen ? 'Đóng' : 'AI'}</span>
       </button>
     </div>

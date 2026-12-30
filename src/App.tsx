@@ -87,7 +87,10 @@ import {
   type EdgeSwipeAxisLock,
   type ShellNavState,
 } from './utils/edgeSwipeBack'
+import { DayNightSkySwitch } from './components/LucianMotionPrimitives'
+import { triggerCircularThemeTransition } from './utils/circularThemeTransition'
 import './App.css'
+import './styles/lucianMotion.css'
 
 type AppView = 'home' | 'module' | 'system-hub'
 type NavTransitionMode = 'left' | 'right' | 'swipe-pop'
@@ -970,23 +973,21 @@ function UnlockedAppShell({
                   >
                     <UiIcon name="shield" size={17} />
                   </button>
-                  <button
-                    type="button"
+                  <DayNightSkySwitch
                     role="menuitem"
-                    className="account-icon-pill-btn account-icon-pill-theme"
-                    onClick={() => {
-                      handleThemeSelect(theme === 'dark' ? 'light' : 'dark')
-                      closeAccountMenuSmoothly()
+                    compact
+                    isDark={theme === 'dark'}
+                    onToggle={(event) => {
+                      const nextTheme: ThemeChoice =
+                        theme === 'dark' ? 'light' : 'dark'
+                      triggerCircularThemeTransition(event, () => {
+                        handleThemeSelect(nextTheme)
+                      })
+                      window.setTimeout(() => {
+                        closeAccountMenuSmoothly()
+                      }, 140)
                     }}
-                    aria-label={
-                      theme === 'dark'
-                        ? 'Chuyển sang chế độ Sáng'
-                        : 'Chuyển sang chế độ Tối'
-                    }
-                    title={theme === 'dark' ? 'Chế độ Sáng' : 'Chế độ Tối'}
-                  >
-                    <UiIcon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
-                  </button>
+                  />
                 </div>
               </div>
 

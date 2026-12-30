@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useVault } from '../app/vaultContextInstance'
+import { StreakFlame } from '../components/LucianMotionPrimitives'
 import { useLocalClock } from '../hooks/useLocalClock'
 import type { HabitItem } from '../types/models'
 import { getLocalDateKey as localDateString } from '../utils/dateKey'
@@ -333,7 +334,7 @@ export function HabitSection() {
                 <div className="habit-item-heading"><div><h3 className="module-item-name">{habit.title}</h3><span className="module-item-desc">{WEEKDAYS.filter((day) => habit.activeDays.includes(day.id)).map((day) => day.short).join(' · ')}</span></div><span className={isDone ? 'status-pill' : 'phase-tag'}>{isDone ? 'Đã xong hôm nay' : isScheduled ? 'Hôm nay' : 'Ngày nghỉ'}</span></div>
                 <div className="habit-streak-row" aria-label={`Chuỗi hiện tại ${stats.currentStreak} ngày, kỷ lục ${stats.longestStreak} ngày, tổng ${stats.totalCompleted} lần hoàn thành`}>
                   <span className={stats.currentStreak > 0 ? 'habit-streak-badge habit-streak-active' : 'habit-streak-badge'}>
-                    🔥 Chuỗi {stats.currentStreak} ngày
+                    <StreakFlame active={stats.currentStreak > 0} size={15} /> Chuỗi {stats.currentStreak} ngày
                   </span>
                   {stats.longestStreak > 0 && (
                     <span className="habit-streak-meta">Kỷ lục {stats.longestStreak}</span>

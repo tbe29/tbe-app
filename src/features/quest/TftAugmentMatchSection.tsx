@@ -9,8 +9,9 @@
  * - Hoàn tất cả 3/3 Lõi mở Màn Tổng kết Trận (+Tổng EXP) và nút `Bắt đầu Trận mới`.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useVault } from '../../app/vaultContextInstance'
+import { RollingDigits } from '../../components/LucianMotionPrimitives'
 import {
   AugmentTierEmblem,
   TacticianTierGem,
@@ -94,6 +95,20 @@ export function TftAugmentMatchSection({
     kind: 'ok' | 'error'
     text: string
   } | null>(null)
+  const [xpGainFlash, setXpGainFlash] = useState<{
+    amount: number
+    didLevelUp: boolean
+    seq: number
+  } | null>(null)
+  const xpFlashTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (xpFlashTimerRef.current !== null) {
+        window.clearTimeout(xpFlashTimerRef.current)
+      }
+    }
+  }, [])
 
   const fetchMatchSnapshot = useCallback(async () => {
     if (!vaultKey) return null
@@ -293,6 +308,18 @@ export function TftAugmentMatchSection({
       await refreshVaultState()
       const nextLevel = await loadMatchData()
       const didLevelUp = nextLevel !== null && nextLevel > previousLevel
+      if (xpFlashTimerRef.current !== null) {
+        window.clearTimeout(xpFlashTimerRef.current)
+      }
+      setXpGainFlash({
+        amount: result.xpEntry.deltaXp,
+        didLevelUp,
+        seq: Date.now(),
+      })
+      xpFlashTimerRef.current = window.setTimeout(() => {
+        xpFlashTimerRef.current = null
+        setXpGainFlash(null)
+      }, 1450)
       playSoundEffect(didLevelUp ? 'levelUp' : 'questComplete')
       setSectionFeedback({
         kind: 'ok',
@@ -449,9 +476,27 @@ export function TftAugmentMatchSection({
   return (
     <>
       <section
-        className="surface-card tft-match-tray"
+        className={[
+          'surface-card',
+          'tft-match-tray',
+          xpGainFlash ? 'lucian-is-xp-gain' : '',
+          xpGainFlash?.didLevelUp ? 'lucian-is-levelup' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
         aria-labelledby="tft-match-heading"
       >
+        {xpGainFlash && (
+          <span
+            key={xpGainFlash.seq}
+            className="lucian-xp-fly-pill"
+            aria-hidden="true"
+          >
+            {xpGainFlash.didLevelUp
+              ? `LEVEL UP · +${xpGainFlash.amount} XP`
+              : `+${xpGainFlash.amount} XP`}
+          </span>
+        )}
         {/* Top RPG & Tactician Tier Progress Strip */}
         <div className="tft-match-top">
           <button
@@ -460,14 +505,18 @@ export function TftAugmentMatchSection({
             onClick={() => onOpenModule('rpg')}
             aria-label={`Mở Hồ sơ RPG — Cấp ${rpgLevel} ${tacticianTier.label}, ${rpgCurrentXp} trên ${rpgNextXp} XP`}
           >
-            <TacticianTierGem tier={tacticianTier.id} size={22} />
+            <span className="lucian-xp-gem-wrap" aria-hidden="true">
+              <TacticianTierGem tier={tacticianTier.id} size={22} />
+              <span className="lucian-levelup-ring" />
+              <span className="lucian-levelup-ring lucian-levelup-ring-2" />
+            </span>
             <div className="tft-tactician-meta">
               <div className="tft-tactician-row">
                 <strong id="tft-match-heading" className="tft-level-label">
-                  Lv.{rpgLevel} · {tacticianTier.label}
+                  Lv.<RollingDigits value={String(rpgLevel)} /> · {tacticianTier.label}
                 </strong>
                 <span className="tft-xp-counter">
-                  {rpgCurrentXp}/{rpgNextXp} XP
+                  <RollingDigits value={String(rpgCurrentXp)} />/{rpgNextXp} XP
                 </span>
               </div>
               <div

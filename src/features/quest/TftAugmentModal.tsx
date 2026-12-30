@@ -11,6 +11,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent,
   type TouchEvent,
 } from 'react'
@@ -573,11 +574,12 @@ export function TftAugmentModal({
                 const isFront = depth === 0
                 const isFlipping = isFront && flippingSlot === slotIdx
                 const isLocking = isFront && lockingOptionId === card.optionId
-                const dragStyle =
+                const dragStyle: (CSSProperties & { '--holo-shift'?: string }) | undefined =
                   isFront && isDragging && dragX !== 0
                     ? {
                         transform: `translate3d(${dragX}px, ${(-Math.abs(dragX) * 0.04).toFixed(1)}px, 0) rotate(${(dragX * 0.05).toFixed(2)}deg)`,
                         transition: 'none',
+                        '--holo-shift': `${Math.max(-42, Math.min(42, dragX * 0.42)).toFixed(1)}%`,
                       }
                     : undefined
 

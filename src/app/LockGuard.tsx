@@ -158,7 +158,11 @@ export function LockGuard({ children }: { children: ReactNode }) {
 
         <main id="main-content" className="lock-screen-container" tabIndex={-1}>
           <section
-            className="surface-card lock-card"
+            className={
+              setupError
+                ? 'surface-card lock-card lucian-card-shake'
+                : 'surface-card lock-card'
+            }
             aria-labelledby="vault-setup-heading"
           >
             <div className="card-header">
@@ -270,7 +274,11 @@ export function LockGuard({ children }: { children: ReactNode }) {
 
         <main id="main-content" className="lock-screen-container" tabIndex={-1}>
           <section
-            className="surface-card lock-card"
+            className={
+              unlockError
+                ? 'surface-card lock-card lucian-card-shake'
+                : 'surface-card lock-card'
+            }
             aria-labelledby="vault-unlock-heading"
           >
             <div className="card-header">

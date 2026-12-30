@@ -6,8 +6,17 @@
  * mã hóa Vault và dữ liệu lịch sử cũ (không xóa bản ghi cũ khỏi Vault).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent,
+} from 'react'
 import { useVault } from '../app/vaultContextInstance'
+import { RollingDigits } from '../components/LucianMotionPrimitives'
 import type {
   FinanceRecord,
   FinanceWalletTransaction,
@@ -380,7 +389,19 @@ export function FinanceSection() {
         </section>
       ) : (
         <>
-          <article className="finance-wallet-card finance-wallet-savings finance-savings-hero-card">
+          <article
+            className="finance-wallet-card finance-wallet-savings finance-savings-hero-card lucian-glow-card"
+            onPointerMove={(event: PointerEvent<HTMLElement>) => {
+              const rect = event.currentTarget.getBoundingClientRect()
+              if (rect.width <= 0 || rect.height <= 0) return
+              event.currentTarget.style.setProperty('--mx', `${Math.round(event.clientX - rect.left)}px`)
+              event.currentTarget.style.setProperty('--my', `${Math.round(event.clientY - rect.top)}px`)
+              event.currentTarget.style.setProperty('--glow-o', '1')
+            }}
+            onPointerLeave={(event: PointerEvent<HTMLElement>) => {
+              event.currentTarget.style.setProperty('--glow-o', '0')
+            }}
+          >
             <div className="finance-wallet-top">
               <span className="finance-wallet-symbol" aria-hidden="true">
                 ◇
@@ -389,7 +410,7 @@ export function FinanceSection() {
             </div>
             <p>Ví tiết kiệm</p>
             <strong className="finance-wallet-balance">
-              {formatMoney(savingsBalance)}
+              <RollingDigits value={formatMoney(savingsBalance)} />
             </strong>
             <div className="finance-savings-submetrics">
               <span>

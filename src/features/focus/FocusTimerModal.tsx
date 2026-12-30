@@ -469,7 +469,15 @@ export function FocusTimerModal() {
 
         {/* Circular Hextech Timer Dial */}
         <div className="focus-dial-wrap">
-          <div className={`focus-dial-shell focus-dial-${tier}`}>
+          <div
+            className={[
+              'focus-dial-shell',
+              `focus-dial-${tier}`,
+              state.status === 'running' ? 'lucian-focus-breathing' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
             <svg
               className="focus-dial-svg"
               viewBox="0 0 200 200"
@@ -497,7 +505,13 @@ export function FocusTimerModal() {
                 size={28}
               />
               <strong
-                className="focus-dial-clock"
+                className={
+                  state.status === 'running' &&
+                  remainingMs > 0 &&
+                  remainingMs <= 10_000
+                    ? 'focus-dial-clock lucian-focus-final-ten'
+                    : 'focus-dial-clock'
+                }
                 aria-live="off"
                 data-testid="focus-timer-clock"
               >
