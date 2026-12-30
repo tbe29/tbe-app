@@ -24,10 +24,20 @@ let waitingWorker: ServiceWorker | null = null
 let reloadAfterControllerChange = false
 const listeners = new Set<Listener>()
 
+export function isNativeCapacitorScheme(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    /^(?:capacitor|ionic):$/.test(window.location?.protocol ?? '')
+  )
+}
+
 let state: PwaState = {
   production: import.meta.env.PROD,
   online: typeof navigator === 'undefined' ? true : navigator.onLine,
-  supported: typeof navigator !== 'undefined' && 'serviceWorker' in navigator,
+  supported:
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    !isNativeCapacitorScheme(),
   registered: false,
   updateAvailable: false,
   isApplyingUpdate: false,
@@ -90,19 +100,22 @@ function startBrowserListeners(): void {
   listenersStarted = true
   window.addEventListener('online', () => {
     setState({ online: true })
-    if (import.meta.env.PROD) void checkForServiceWorkerUpdate()
+    if (import.meta.env.PROD && !isNativeCapacitorScheme()) {
+      void checkForServiceWorkerUpdate()
+    }
   })
   window.addEventListener('offline', () => setState({ online: false }))
   document.addEventListener('visibilitychange', () => {
     if (
       import.meta.env.PROD &&
+      !isNativeCapacitorScheme() &&
       document.visibilityState === 'visible' &&
       navigator.onLine
     ) {
       void checkForServiceWorkerUpdate()
     }
   })
-  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  if (import.meta.env.PROD && !isNativeCapacitorScheme() && 'serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       waitingWorker = null
       void refreshCacheName()
@@ -117,6 +130,10 @@ function startBrowserListeners(): void {
 
 export async function registerMyLifeServiceWorker(): Promise<void> {
   startBrowserListeners()
+  if (isNativeCapacitorScheme()) {
+    setState({ supported: false, registered: false })
+    return
+  }
   if (!import.meta.env.PROD) {
     setState({ production: false, registered: false })
     return

@@ -8,14 +8,40 @@ import {
 import { MutationConflictError } from '../mutationGuard'
 
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024
-const MAX_AVATAR_DIMENSION = 512
-const MAX_AVATAR_OUTPUT_BYTES = 450_000
+const AVATAR_OUTPUT_SIZE = 320
+const TARGET_AVATAR_OUTPUT_BYTES = 120_000
+const MAX_AVATAR_OUTPUT_BYTES = 380_000
+const MAX_AVATAR_DATA_URL_CHARS = 550_000
+const AVATAR_QUALITY_LADDER = [0.84, 0.74, 0.62, 0.5] as const
+const ALLOWED_AVATAR_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+])
+const ALLOWED_AVATAR_EXTENSION_REGEX = /\.(?:jpe?g|png|webp)$/i
+
+function isSupportedAvatarFile(file: File): boolean {
+  if (file.type) {
+    return ALLOWED_AVATAR_MIME_TYPES.has(file.type.toLowerCase())
+  }
+  return ALLOWED_AVATAR_EXTENSION_REGEX.test(file.name)
+}
+
+function canvasToJpegBlob(
+  canvas: HTMLCanvasElement,
+  quality: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((result) => resolve(result), 'image/jpeg', quality)
+  })
+}
 
 async function prepareAvatar(file: File): Promise<string> {
   if (file.size > MAX_IMAGE_BYTES) {
     throw new Error('Ảnh gốc quá lớn. Hãy chọn ảnh nhỏ hơn 12 MB.')
   }
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+  if (!isSupportedAvatarFile(file)) {
     throw new Error('Hãy chọn ảnh JPEG, PNG hoặc WebP.')
   }
 
@@ -33,37 +59,66 @@ async function prepareAvatar(file: File): Promise<string> {
       throw new Error('Kích thước ảnh không được hỗ trợ.')
     }
 
-    const scale = Math.min(1, MAX_AVATAR_DIMENSION / Math.max(width, height))
+    const cropSide = Math.min(width, height)
+    const cropX = Math.floor((width - cropSide) / 2)
+    const cropY = Math.floor((height - cropSide) / 2)
+
     const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(width * scale))
-    canvas.height = Math.max(1, Math.round(height * scale))
+    canvas.width = AVATAR_OUTPUT_SIZE
+    canvas.height = AVATAR_OUTPUT_SIZE
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Không thể xử lý ảnh trên trình duyệt này.')
-    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, AVATAR_OUTPUT_SIZE, AVATAR_OUTPUT_SIZE)
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(
+      image,
+      cropX,
+      cropY,
+      cropSide,
+      cropSide,
+      0,
+      0,
+      AVATAR_OUTPUT_SIZE,
+      AVATAR_OUTPUT_SIZE
+    )
 
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) =>
-          result
-            ? resolve(result)
-            : reject(new Error('Không thể chuyển đổi ảnh đại diện.')),
-        'image/jpeg',
-        0.82
-      )
-    })
-    if (blob.size > MAX_AVATAR_OUTPUT_BYTES) {
+    let bestBlob: Blob | null = null
+    for (const quality of AVATAR_QUALITY_LADDER) {
+      const candidate = await canvasToJpegBlob(canvas, quality)
+      if (!candidate) continue
+      if (!bestBlob || candidate.size < bestBlob.size) {
+        bestBlob = candidate
+      }
+      if (candidate.size <= TARGET_AVATAR_OUTPUT_BYTES) {
+        bestBlob = candidate
+        break
+      }
+    }
+    if (!bestBlob) {
+      throw new Error('Không thể chuyển đổi ảnh đại diện.')
+    }
+    if (bestBlob.size > MAX_AVATAR_OUTPUT_BYTES) {
       throw new Error('Ảnh sau khi thu nhỏ vẫn quá lớn. Hãy chọn ảnh khác.')
     }
 
-    return await new Promise<string>((resolve, reject) => {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader()
       reader.onload = () =>
         typeof reader.result === 'string'
           ? resolve(reader.result)
           : reject(new Error('Không thể đọc ảnh đã xử lý.'))
       reader.onerror = () => reject(new Error('Không thể đọc ảnh đã xử lý.'))
-      reader.readAsDataURL(blob)
+      reader.readAsDataURL(bestBlob)
     })
+    if (
+      dataUrl.length > MAX_AVATAR_DATA_URL_CHARS ||
+      !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(dataUrl)
+    ) {
+      throw new Error('Ảnh sau khi thu nhỏ vẫn quá lớn. Hãy chọn ảnh khác.')
+    }
+    return dataUrl
   } finally {
     URL.revokeObjectURL(objectUrl)
   }
@@ -78,6 +133,7 @@ export function ProfileSection() {
   const [loadedGeneration, setLoadedGeneration] = useState<number | undefined>(undefined)
   const [isLoading, setIsLoading] = useState(true)
   const [profileLoadFailed, setProfileLoadFailed] = useState(false)
+  const [isProcessingAvatar, setIsProcessingAvatar] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -119,10 +175,13 @@ export function ProfileSection() {
     if (!file) return
     setError(null)
     setNotice(null)
+    setIsProcessingAvatar(true)
     try {
       setAvatarDataUrl(await prepareAvatar(file))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xử lý ảnh.')
+    } finally {
+      setIsProcessingAvatar(false)
     }
   }
 
@@ -223,11 +282,17 @@ export function ProfileSection() {
         <input
           className="form-input file-input"
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
           onChange={(event) => void handleAvatarChange(event)}
-          disabled={isLoading || isSaving || profileLoadFailed}
+          disabled={isLoading || isSaving || isProcessingAvatar || profileLoadFailed}
         />
       </label>
+
+      {isProcessingAvatar && (
+        <p className="brand-subtitle" aria-live="polite">
+          Đang tối ưu ảnh đại diện…
+        </p>
+      )}
 
       {avatarDataUrl && (
         <button
@@ -237,7 +302,7 @@ export function ProfileSection() {
             setAvatarDataUrl(null)
             setNotice(null)
           }}
-          disabled={isSaving}
+          disabled={isSaving || isProcessingAvatar}
         >
           Bỏ ảnh đại diện
         </button>
@@ -251,7 +316,7 @@ export function ProfileSection() {
         type="button"
         className="selftest-action-btn"
         onClick={() => void handleSave()}
-        disabled={isLoading || isSaving || profileLoadFailed || !vaultKey}
+        disabled={isLoading || isSaving || isProcessingAvatar || profileLoadFailed || !vaultKey}
       >
         {isSaving ? 'Đang lưu hồ sơ…' : hasSavedProfile ? 'Lưu thay đổi' : 'Tạo hồ sơ'}
       </button>

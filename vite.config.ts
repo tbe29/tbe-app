@@ -238,6 +238,20 @@ function myLifePwaPlugin(): Plugin {
 
 export default defineConfig(({ command, mode }) => ({
   plugins: [react(), myLifePwaPlugin()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
   define: {
     __MYLIFE_ENABLE_TEST_HARNESS__: JSON.stringify(
       command === 'serve' && mode === 'phase4-test'

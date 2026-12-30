@@ -333,8 +333,9 @@ html {
   -webkit-tap-highlight-color: transparent;
   background-color: var(--bg-backdrop);
   color: var(--text-primary);
+  overscroll-behavior-x: none;
   scroll-padding-top: calc(var(--safe-top) + 5rem);
-  scroll-padding-bottom: calc(var(--safe-bottom) + 5.5rem);
+  scroll-padding-bottom: calc(var(--safe-bottom) + 6.5rem);
 }
 
 body {
@@ -343,6 +344,7 @@ body {
   background-color: var(--bg-backdrop);
   color: var(--text-primary);
   overflow-x: hidden;
+  overscroll-behavior-x: none;
 }
 
 #root {
@@ -385,7 +387,7 @@ h1,
 h2,
 h3 {
   scroll-margin-top: calc(var(--safe-top) + 5.25rem);
-  scroll-margin-bottom: calc(var(--safe-bottom) + 5.5rem);
+  scroll-margin-bottom: calc(var(--safe-bottom) + 6.5rem);
 }
 
 /* Nút bỏ qua điều hướng cho người dùng bàn phím / trình đọc màn hình */

@@ -125,7 +125,7 @@ function makeRawProposal(seed: string, createdAt = '2026-12-13T08:00:00.000Z') {
     category: 'study' as const,
     difficulty: 'normal' as const,
     estMinutes: 30,
-    suggestedDeadline: '2026-12-25',
+    suggestedDeadline: '2099-12-30',
     acceptanceCriteria: ['Hoàn thành bước kiểm tra chính', 'Xác minh kết quả ghi nhận'],
     reason: 'Kiểm chứng tính nguyên tử và toàn vẹn dữ liệu.',
     source: {

@@ -115,7 +115,7 @@ function makeRawProposal(
     category: 'study',
     difficulty: 'normal',
     estMinutes: 45,
-    suggestedDeadline: '2026-12-25',
+    suggestedDeadline: '2099-12-30',
     acceptanceCriteria: [
       'Hoàn thành tóm tắt ít nhất 3 mục cốt lõi',
       'Đạt tối thiểu 4/5 câu tự kiểm tra',

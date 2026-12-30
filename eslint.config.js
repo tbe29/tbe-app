@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'reports/phase4-pre-refactor-snapshot']),
+  globalIgnores(['dist', 'ios', 'builds', 'reports/phase4-pre-refactor-snapshot']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

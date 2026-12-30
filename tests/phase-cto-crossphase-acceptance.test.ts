@@ -122,7 +122,7 @@ function buildRawProposal(seed: string, category: 'study' | 'tft' | 'life' = 'st
     category,
     difficulty: 'normal' as const,
     estMinutes: 30,
-    suggestedDeadline: '2026-12-25',
+    suggestedDeadline: '2099-12-30',
     acceptanceCriteria: [
       'Hoàn thành phần lý thuyết cốt lõi',
       'Ghi chú lại ít nhất 3 ý chính',

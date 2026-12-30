@@ -39,3 +39,10 @@ dist-ssr
 *.pem
 *.key
 
+# Capacitor iOS build outputs & local IPA downloads
+ios/App/App/public/
+ios/App/Pods/
+ios/App/DerivedData/
+ios/App/App/capacitor.config.json
+builds/
+

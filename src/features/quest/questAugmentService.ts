@@ -235,13 +235,42 @@ export function createFreshAugmentMatchState(
   }
 }
 
+let inMemoryAugmentMatchFallback: PersistedAugmentMatchState | null = null
+
+export function __resetAugmentMatchCacheForTests(): void {
+  inMemoryAugmentMatchFallback = null
+}
+
+export function savePersistedAugmentMatch(state: PersistedAugmentMatchState): void {
+  inMemoryAugmentMatchFallback = state
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(AUGMENT_MATCH_STORAGE_KEY, JSON.stringify(state))
+    }
+  } catch {
+    // Keep in-memory fallback so switching views never re-rolls tiers even if storage is blocked
+  }
+}
+
 export function readPersistedAugmentMatch(): PersistedAugmentMatchState {
+  const createAndLockFresh = (): PersistedAugmentMatchState => {
+    const fresh = createFreshAugmentMatchState(1)
+    savePersistedAugmentMatch(fresh)
+    return fresh
+  }
+
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
-      return createFreshAugmentMatchState(1)
+      return inMemoryAugmentMatchFallback ?? createAndLockFresh()
     }
     const raw = window.localStorage.getItem(AUGMENT_MATCH_STORAGE_KEY)
-    if (!raw) return createFreshAugmentMatchState(1)
+    if (!raw) {
+      if (inMemoryAugmentMatchFallback) {
+        savePersistedAugmentMatch(inMemoryAugmentMatchFallback)
+        return inMemoryAugmentMatchFallback
+      }
+      return createAndLockFresh()
+    }
     const parsed = JSON.parse(raw) as Partial<PersistedAugmentMatchState>
     if (
       parsed.version !== 1 ||
@@ -249,18 +278,23 @@ export function readPersistedAugmentMatch(): PersistedAugmentMatchState {
       !Array.isArray(parsed.slots) ||
       parsed.slots.length !== 3
     ) {
-      return createFreshAugmentMatchState(1)
+      return createAndLockFresh()
     }
     const validTiers = new Set<QuestAugmentTier>(['silver', 'gold', 'prismatic'])
-    const slots = parsed.slots.map((s, idx) => ({
-      stage: (idx + 1) as AugmentStageNumber,
-      stageCode: AUGMENT_STAGE_CODES[idx],
-      tier: validTiers.has(s?.tier as QuestAugmentTier)
-        ? (s.tier as QuestAugmentTier)
-        : rollTftAugmentTier((idx + 1) as AugmentStageNumber),
-      questId: typeof s?.questId === 'string' && s.questId.trim() ? s.questId : null,
-    })) as [PersistedAugmentMatchSlot, PersistedAugmentMatchSlot, PersistedAugmentMatchSlot]
-    return {
+    let repaired = false
+    const slots = parsed.slots.map((s, idx) => {
+      const hasValidTier = validTiers.has(s?.tier as QuestAugmentTier)
+      if (!hasValidTier) repaired = true
+      return {
+        stage: (idx + 1) as AugmentStageNumber,
+        stageCode: AUGMENT_STAGE_CODES[idx],
+        tier: hasValidTier
+          ? (s!.tier as QuestAugmentTier)
+          : rollTftAugmentTier((idx + 1) as AugmentStageNumber),
+        questId: typeof s?.questId === 'string' && s.questId.trim() ? s.questId : null,
+      }
+    }) as [PersistedAugmentMatchSlot, PersistedAugmentMatchSlot, PersistedAugmentMatchSlot]
+    const normalized: PersistedAugmentMatchState = {
       version: 1,
       matchId: parsed.matchId,
       matchNumber:
@@ -273,18 +307,13 @@ export function readPersistedAugmentMatch(): PersistedAugmentMatchState {
           : new Date().toISOString(),
       slots,
     }
-  } catch {
-    return createFreshAugmentMatchState(1)
-  }
-}
-
-export function savePersistedAugmentMatch(state: PersistedAugmentMatchState): void {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(AUGMENT_MATCH_STORAGE_KEY, JSON.stringify(state))
+    inMemoryAugmentMatchFallback = normalized
+    if (repaired) {
+      savePersistedAugmentMatch(normalized)
     }
+    return normalized
   } catch {
-    // Keep in-memory state if localStorage is restricted
+    return inMemoryAugmentMatchFallback ?? createAndLockFresh()
   }
 }
 

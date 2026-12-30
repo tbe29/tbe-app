@@ -234,6 +234,7 @@ export function applyBackgroundPreferences(
   root.dataset.bgMode = effectiveMode
 
   if (effectiveMode === 'hextech') {
+    delete root.dataset.bgBlur
     root.style.removeProperty('--card-glass-alpha')
     root.style.removeProperty('--wallpaper-dim')
     root.style.removeProperty('--wallpaper-blur')
@@ -251,10 +252,11 @@ export function applyBackgroundPreferences(
         ? '50% 86%'
         : '50% 50%'
 
+  root.dataset.bgBlur = normalized.blurPx > 0 ? 'on' : '0'
   root.style.setProperty('--card-glass-alpha', cardAlpha)
   root.style.setProperty('--wallpaper-dim', dimAlpha)
   root.style.setProperty('--wallpaper-blur', `${normalized.blurPx}px`)
-  root.style.setProperty('--wallpaper-scale', normalized.blurPx > 0 ? '1.05' : '1')
+  root.style.setProperty('--wallpaper-scale', normalized.blurPx > 0 ? '1.08' : '1')
   root.style.setProperty('--wallpaper-position', positionCss)
 }
 

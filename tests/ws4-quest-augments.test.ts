@@ -212,10 +212,11 @@ describe('TFT-Style 3-Augment Quest Picker (Bạc / Vàng / Kim Cương)', () =>
     const { repository, vaultKey, meta } = await setupVault(dbName)
 
     const context = await loadAugmentContextFromVault({ vaultKey, repository })
+    const futureIso = '2099-06-18T10:00:00.000Z'
     const board = createQuestAugmentBoard({
       topic: 'mixed',
       context,
-      nowIso: '2026-12-18T10:00:00.000Z',
+      nowIso: futureIso,
       boardNonce: 'pick_test',
     })
 
@@ -226,7 +227,7 @@ describe('TFT-Style 3-Augment Quest Picker (Bạc / Vàng / Kim Cương)', () =>
         repository,
         card: board.slots[0].current,
         expectedGeneration: meta.activeGeneration + 5,
-        nowIso: '2026-12-18T10:00:00.000Z',
+        nowIso: futureIso,
       })
     ).rejects.toThrow(MutationConflictError)
     expect(await listTasks({ vaultKey, repository })).toHaveLength(0)
@@ -237,7 +238,7 @@ describe('TFT-Style 3-Augment Quest Picker (Bạc / Vàng / Kim Cương)', () =>
       repository,
       card: board.slots[1].current,
       expectedGeneration: meta.activeGeneration,
-      nowIso: '2026-12-18T10:05:00.000Z',
+      nowIso: '2099-06-18T10:05:00.000Z',
     })
 
     expect(picked.proposal.status).toBe('accepted')
@@ -260,20 +261,20 @@ describe('TFT-Style 3-Augment Quest Picker (Bạc / Vàng / Kim Cương)', () =>
       repository,
       card: board.slots[0].current,
       expectedGeneration: meta.activeGeneration,
-      nowIso: '2026-12-18T10:10:00.000Z',
+      nowIso: '2099-06-18T10:10:00.000Z',
     })
     await selectQuestAugmentAndAccept({
       vaultKey,
       repository,
       card: board.slots[2].current,
       expectedGeneration: meta.activeGeneration,
-      nowIso: '2026-12-18T10:15:00.000Z',
+      nowIso: '2099-06-18T10:15:00.000Z',
     })
 
     const board2 = createQuestAugmentBoard({
       topic: 'study',
       context,
-      nowIso: '2026-12-18T10:20:00.000Z',
+      nowIso: '2099-06-18T10:20:00.000Z',
       boardNonce: 'pick_test_4th',
     })
     await expect(
@@ -282,7 +283,7 @@ describe('TFT-Style 3-Augment Quest Picker (Bạc / Vàng / Kim Cương)', () =>
         repository,
         card: board2.slots[0].current,
         expectedGeneration: meta.activeGeneration,
-        nowIso: '2026-12-18T10:20:00.000Z',
+        nowIso: '2099-06-18T10:20:00.000Z',
       })
     ).rejects.toThrow(QuestQuotaExceededError)
   })
@@ -386,7 +387,7 @@ describe('TFT-Style 3-Augment Quest Picker (Bạc / Vàng / Kim Cương)', () =>
         stageCode: slot.stageCode,
         focus: { topic: 'mixed' },
         context,
-        nowIso: `2026-12-18T12:0${i}:00.000Z`,
+        nowIso: `2099-06-18T12:0${i}:00.000Z`,
         boardNonce: `stage_${i}`,
       })
       const picked = await selectQuestAugmentAndAccept({
@@ -394,7 +395,7 @@ describe('TFT-Style 3-Augment Quest Picker (Bạc / Vàng / Kim Cương)', () =>
         repository,
         card: round.slots[i % 3].current,
         expectedGeneration: meta.activeGeneration,
-        nowIso: `2026-12-18T12:0${i}:10.000Z`,
+        nowIso: `2099-06-18T12:0${i}:10.000Z`,
       })
 
       const updatedSlots: PersistedAugmentMatchState['slots'] = [

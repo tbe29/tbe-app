@@ -14,20 +14,15 @@ import {
 } from 'react'
 import { useVault } from '../../app/vaultContextInstance'
 import { UiIcon } from '../../components/TftVisualIcons'
-import {
-  ACCENT_OPTIONS,
-  type AccentChoice,
-  type SettingsModuleId,
-  type ThemeChoice,
+import type {
+  AccentChoice,
+  SettingsModuleId,
+  ThemeChoice,
 } from './settingsConstants'
 import { SettingsModuleErrorBoundary } from './SettingsModuleErrorBoundary'
 import { SettingsNavigationContext } from './SettingsNavigationContext'
-import { AppearanceBackgroundControls } from './AppearanceBackgroundControls'
-import { AppearanceSoundControls } from './AppearanceSoundControls'
-import {
-  DEFAULT_BACKGROUND_PREFERENCES,
-  type BackgroundPreferences,
-} from '../../services/backgroundPreferences'
+import type { AppearancePanelProps } from './AppearancePanel'
+import type { BackgroundPreferences } from '../../services/backgroundPreferences'
 
 type LazyPanelLoader = () => Promise<{ default: ComponentType }>
 
@@ -52,6 +47,23 @@ const LAZY_PANEL_LOADERS: Partial<Record<SettingsModuleId, LazyPanelLoader>> = {
 }
 
 const lazyPanelCache = new Map<string, LazyExoticComponent<ComponentType>>()
+const lazyAppearancePanelCache = new Map<
+  number,
+  LazyExoticComponent<ComponentType<AppearancePanelProps>>
+>()
+
+function getLazyAppearancePanel(
+  retryNonce: number
+): LazyExoticComponent<ComponentType<AppearancePanelProps>> {
+  let comp = lazyAppearancePanelCache.get(retryNonce)
+  if (!comp) {
+    comp = lazy(() =>
+      import('./AppearancePanel').then((m) => ({ default: m.AppearancePanel }))
+    )
+    lazyAppearancePanelCache.set(retryNonce, comp)
+  }
+  return comp
+}
 
 function getLazyPanel(
   id: SettingsModuleId | null,
@@ -162,113 +174,6 @@ function getGroupLabel(id: SettingsModuleId): string {
 
 const isDev = import.meta.env.DEV
 
-// ── Appearance Panel ─────────────────────────────────────────────────────────
-function AppearancePanel({
-  theme,
-  setTheme,
-  accent,
-  setAccent,
-  background,
-  setBackground,
-  wallpaperDataUrl,
-  onSaveWallpaper,
-}: {
-  theme: ThemeChoice
-  setTheme: (t: ThemeChoice) => void
-  accent: AccentChoice
-  setAccent: (a: AccentChoice) => void
-  background?: BackgroundPreferences
-  setBackground?: (next: BackgroundPreferences) => void
-  wallpaperDataUrl?: string | null
-  onSaveWallpaper?: (dataUrl: string | null) => { ok: boolean; error?: string }
-}) {
-  return (
-    <div className="appearance-panel-stack">
-      <section className="surface-card" aria-labelledby="appearance-heading">
-        <div className="card-header">
-          <h2 id="appearance-heading" className="card-title">
-            Giao diện &amp; Màu sắc
-          </h2>
-        </div>
-        <p className="card-description">
-          Chọn chế độ sáng/tối và màu nhấn chủ đạo. Thay đổi có hiệu lực ngay lập tức.
-        </p>
-
-        {/* Theme mode selector */}
-        <div className="token-control-group">
-          <span className="token-label" id="settings-theme-label">
-            Chế độ hiển thị:
-          </span>
-          <div
-            className="accent-button-row"
-            role="group"
-            aria-labelledby="settings-theme-label"
-          >
-            <button
-              type="button"
-              className="accent-chip"
-              aria-pressed={theme === 'dark'}
-              onClick={() => setTheme('dark')}
-            >
-              <UiIcon name="moon" size={16} />
-              <span>Tối (Hextech)</span>
-            </button>
-            <button
-              type="button"
-              className="accent-chip"
-              aria-pressed={theme === 'light'}
-              onClick={() => setTheme('light')}
-            >
-              <UiIcon name="sun" size={16} />
-              <span>Sáng (Light)</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Accent colour */}
-        <div className="token-control-group">
-          <span className="token-label" id="settings-accent-label">
-            Màu nhấn chủ đạo:
-          </span>
-          <div
-            className="accent-button-row"
-            role="group"
-            aria-labelledby="settings-accent-label"
-          >
-            {ACCENT_OPTIONS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="accent-chip"
-                aria-pressed={accent === item.id}
-                onClick={() => setAccent(item.id)}
-              >
-                <span
-                  className="accent-dot"
-                  style={{ backgroundColor: item.swatch }}
-                  aria-hidden="true"
-                />
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {setBackground && onSaveWallpaper && (
-        <AppearanceBackgroundControls
-          background={background ?? DEFAULT_BACKGROUND_PREFERENCES}
-          wallpaperDataUrl={wallpaperDataUrl ?? null}
-          onChangeBackground={setBackground}
-          onSaveWallpaper={onSaveWallpaper}
-        />
-      )}
-
-      <AppearanceSoundControls />
-    </div>
-  )
-}
-
 export function SettingsSection({
   theme,
   setTheme,
@@ -328,11 +233,18 @@ export function SettingsSection({
     () => getLazyPanel(activeModule, moduleRetryNonce),
     [activeModule, moduleRetryNonce]
   )
+  const LazyAppearancePanel = useMemo(
+    () =>
+      activeModule === 'appearance'
+        ? getLazyAppearancePanel(moduleRetryNonce)
+        : null,
+    [activeModule, moduleRetryNonce]
+  )
 
   const renderModuleContent = (id: SettingsModuleId) => {
     if (id === 'appearance') {
-      return (
-        <AppearancePanel
+      return LazyAppearancePanel ? (
+        <LazyAppearancePanel
           theme={theme}
           setTheme={setTheme}
           accent={accent}
@@ -342,7 +254,7 @@ export function SettingsSection({
           wallpaperDataUrl={wallpaperDataUrl}
           onSaveWallpaper={onSaveWallpaper}
         />
-      )
+      ) : null
     }
     if (id === 'calendar') {
       return null

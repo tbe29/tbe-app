@@ -209,7 +209,7 @@ describe('Local background & custom wallpaper preferences', () => {
     ).toBe('6px')
     expect(
       document.documentElement.style.getPropertyValue('--wallpaper-scale')
-    ).toBe('1.05')
+    ).toBe('1.08')
     expect(
       document.documentElement.style.getPropertyValue('--wallpaper-position')
     ).toBe('50% 14%')

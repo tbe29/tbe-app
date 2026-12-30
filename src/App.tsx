@@ -16,11 +16,16 @@ import { getTacticianTier } from './components/tacticianTier'
 import { buildRpgProfileFromLedger } from './domain/quest'
 import { FocusTimerProvider } from './features/focus/FocusTimerProvider'
 import { DashboardSection } from './features/DashboardSection'
-import {
-  GoogleCalendarSection,
-  type GoogleCalendarEvent,
-  type GoogleCalendarSessionStatus,
+import type {
+  GoogleCalendarEvent,
+  GoogleCalendarSessionStatus,
 } from './features/GoogleCalendarSection'
+
+const LazyGoogleCalendarSection = lazy(() =>
+  import('./features/GoogleCalendarSection').then((m) => ({
+    default: m.GoogleCalendarSection,
+  }))
+)
 
 const LazyFloatingAiChatWidget = lazy(() =>
   import('./features/ai/FloatingAiChatWidget').then((m) => ({
@@ -1179,11 +1184,13 @@ function UnlockedAppShell({
                 }
                 hidden={!(appView === 'module' && settingsModule === 'calendar')}
               >
-                <GoogleCalendarSection
-                  onEventsChange={handleCalendarEventsChange}
-                  onConnectionChange={handleCalendarConnectionChange}
-                  onSessionStatusChange={handleCalendarSessionStatusChange}
-                />
+                <Suspense fallback={null}>
+                  <LazyGoogleCalendarSection
+                    onEventsChange={handleCalendarEventsChange}
+                    onConnectionChange={handleCalendarConnectionChange}
+                    onSessionStatusChange={handleCalendarSessionStatusChange}
+                  />
+                </Suspense>
               </div>
             </div>
           </div>

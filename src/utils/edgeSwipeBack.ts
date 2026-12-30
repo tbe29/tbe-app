@@ -176,6 +176,19 @@ export interface LeftEdgeZone {
 
 export function isStandalonePwaDisplay(win?: Window | null): boolean {
   if (!win) return false
+  if (
+    win.location?.protocol === 'capacitor:' ||
+    win.location?.protocol === 'ionic:' ||
+    Boolean(
+      (
+        win as unknown as {
+          Capacitor?: { isNativePlatform?: () => boolean }
+        }
+      ).Capacitor?.isNativePlatform?.()
+    )
+  ) {
+    return true
+  }
   const nav = win.navigator as (Navigator & { standalone?: boolean }) | undefined
   if (nav?.standalone === true) return true
   if (typeof win.matchMedia === 'function') {

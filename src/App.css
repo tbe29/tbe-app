@@ -4987,48 +4987,90 @@ textarea:disabled {
 .arcane-bg-aurora {
   position: absolute;
   border-radius: 50%;
-  filter: blur(52px);
+  pointer-events: none;
   will-change: transform, opacity;
 }
 
 .arcane-bg-aurora-cyan {
-  width: 24rem;
-  height: 24rem;
-  top: -7rem;
-  left: -6rem;
-  background: radial-gradient(circle, rgba(10, 200, 185, 0.28) 0%, rgba(10, 200, 185, 0.06) 52%, transparent 72%);
+  width: 30rem;
+  height: 30rem;
+  top: -10rem;
+  left: -9rem;
+  background: radial-gradient(
+    circle,
+    rgba(10, 200, 185, 0.24) 0%,
+    rgba(10, 200, 185, 0.13) 26%,
+    rgba(10, 200, 185, 0.045) 50%,
+    rgba(10, 200, 185, 0.01) 64%,
+    transparent 72%
+  );
   animation: arcaneAuroraDriftA 18s ease-in-out infinite alternate;
 }
 
 .arcane-bg-aurora-violet {
-  width: 22rem;
-  height: 22rem;
-  top: 16%;
-  right: -7rem;
-  background: radial-gradient(circle, rgba(139, 92, 246, 0.24) 0%, rgba(99, 102, 241, 0.08) 54%, transparent 74%);
+  width: 28rem;
+  height: 28rem;
+  top: 12%;
+  right: -10rem;
+  background: radial-gradient(
+    circle,
+    rgba(139, 92, 246, 0.21) 0%,
+    rgba(99, 102, 241, 0.11) 28%,
+    rgba(99, 102, 241, 0.04) 52%,
+    rgba(99, 102, 241, 0.008) 66%,
+    transparent 74%
+  );
   animation: arcaneAuroraDriftB 22s ease-in-out infinite alternate;
 }
 
 .arcane-bg-aurora-gold {
-  width: 26rem;
-  height: 20rem;
-  bottom: -6rem;
-  left: 18%;
-  background: radial-gradient(circle, rgba(200, 170, 110, 0.2) 0%, rgba(200, 170, 110, 0.05) 52%, transparent 72%);
+  width: 32rem;
+  height: 26rem;
+  bottom: -9rem;
+  left: 10%;
+  background: radial-gradient(
+    circle,
+    rgba(200, 170, 110, 0.18) 0%,
+    rgba(200, 170, 110, 0.095) 28%,
+    rgba(200, 170, 110, 0.035) 52%,
+    rgba(200, 170, 110, 0.008) 66%,
+    transparent 73%
+  );
   animation: arcaneAuroraDriftA 24s ease-in-out infinite alternate-reverse;
 }
 
 /* Light Mode — Anime Daylight Sky (Soft Sky Blue + Sunlit Gold Cloud Glow) */
 :root[data-theme='light'] .arcane-bg-aurora-cyan {
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.28) 0%, rgba(14, 165, 233, 0.08) 54%, transparent 74%);
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, 0.24) 0%,
+    rgba(14, 165, 233, 0.12) 28%,
+    rgba(14, 165, 233, 0.04) 52%,
+    rgba(14, 165, 233, 0.008) 66%,
+    transparent 74%
+  );
 }
 
 :root[data-theme='light'] .arcane-bg-aurora-violet {
-  background: radial-gradient(circle, rgba(167, 139, 250, 0.16) 0%, rgba(129, 140, 248, 0.05) 54%, transparent 74%);
+  background: radial-gradient(
+    circle,
+    rgba(167, 139, 250, 0.15) 0%,
+    rgba(129, 140, 248, 0.075) 28%,
+    rgba(129, 140, 248, 0.025) 52%,
+    rgba(129, 140, 248, 0.005) 66%,
+    transparent 74%
+  );
 }
 
 :root[data-theme='light'] .arcane-bg-aurora-gold {
-  background: radial-gradient(circle, rgba(251, 191, 36, 0.24) 0%, rgba(245, 158, 11, 0.06) 52%, transparent 72%);
+  background: radial-gradient(
+    circle,
+    rgba(251, 191, 36, 0.21) 0%,
+    rgba(245, 158, 11, 0.1) 28%,
+    rgba(245, 158, 11, 0.032) 52%,
+    rgba(245, 158, 11, 0.006) 66%,
+    transparent 73%
+  );
 }
 
 .arcane-bg-hex-svg {
@@ -5054,8 +5096,6 @@ textarea:disabled {
 .arcane-star,
 .arcane-star-dot {
   fill: #f0e6d2;
-  transform-box: fill-box;
-  transform-origin: center;
 }
 
 :root[data-theme='light'] .arcane-star,
@@ -5463,12 +5503,10 @@ textarea:disabled {
 @keyframes arcaneStarTwinkle {
   0%,
   100% {
-    opacity: 0.32;
-    transform: scale(0.86);
+    opacity: 0.28;
   }
   50% {
-    opacity: 0.95;
-    transform: scale(1.12);
+    opacity: 0.92;
   }
 }
 
@@ -5675,10 +5713,11 @@ textarea:disabled {
 .wallpaper-stage-frame {
   position: absolute;
   top: 0;
-  bottom: 0;
   left: 50%;
   transform: translateX(-50%);
   width: min(100vw, var(--app-max-width));
+  height: 100%;
+  height: 100lvh;
   overflow: hidden;
 }
 
@@ -5692,7 +5731,6 @@ textarea:disabled {
   transform: scale(var(--wallpaper-scale, 1));
   transition:
     object-position 260ms var(--ease-spring),
-    filter 180ms ease,
     transform 180ms ease;
 }
 
@@ -5760,7 +5798,7 @@ textarea:disabled {
   inset: 0;
   filter: blur(var(--wallpaper-blur, 0px));
   transform: scale(var(--wallpaper-scale, 1));
-  transition: filter 180ms ease, transform 180ms ease;
+  transition: transform 180ms ease;
 }
 
 .collage-bg-svg {
@@ -7627,6 +7665,476 @@ textarea:disabled {
   .focus-secondary-btn,
   .focus-dial-progress,
   .sound-preview-btn {
+    transition: none !important;
+  }
+}
+
+/* ==========================================================================
+   V11 — Inner Modules Minimalist Cohesion, iOS GPU Backdrop & Native Safe-Area Polish
+   ========================================================================== */
+
+/* --- 1. Native iOS (Capacitor) Safe-Area & Ergonomics --- */
+.app-shell {
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+.app-header {
+  padding-top: calc(var(--safe-top) + var(--space-3));
+}
+
+.app-main {
+  padding-bottom: calc(6.5rem + var(--safe-bottom));
+}
+
+.lock-screen-container {
+  padding-top: calc(var(--safe-top) + var(--space-5));
+}
+
+/* --- 2. iOS GPU Backdrop Bypass at 0px Blur --- */
+:root[data-bg-blur='0'] .wallpaper-stage-img,
+:root[data-bg-blur='0'] .collage-stage-canvas {
+  filter: none;
+}
+
+/* --- 3. CRITICAL Light-Mode Contrast Fix: Finance Savings Hero Card --- */
+.finance-wallet-savings .finance-savings-submetrics {
+  border-top: 1px solid rgba(138, 224, 232, 0.24);
+  color: rgba(226, 248, 252, 0.86);
+}
+
+.finance-wallet-savings .finance-savings-submetrics span {
+  color: rgba(226, 248, 252, 0.86);
+}
+
+.finance-wallet-savings .finance-savings-submetrics strong {
+  color: #ffffff;
+  font-weight: 700;
+}
+
+/* Crisp eyebrow contrast on light/dark frosted Finance cards */
+.finance-setup-card .finance-eyebrow,
+.finance-entry-card .finance-eyebrow,
+.finance-history-section .finance-eyebrow {
+  color: var(--rpg-cyan);
+}
+
+/* --- 4. CRITICAL Selection Specificity Fix: TFT Practice Rank Picker (#1–#8) --- */
+.tft-rank-btn {
+  background: color-mix(in srgb, var(--bg-surface-subtle) 82%, transparent);
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.tft-rank-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.tft-rank-btn.tft-rank-top4 {
+  background: color-mix(in srgb, var(--status-ok-bg) 88%, transparent);
+  border-color: var(--status-ok-border);
+  color: var(--status-ok-text);
+}
+
+.tft-rank-btn.tft-rank-btn-selected,
+.tft-rank-btn.tft-rank-top4.tft-rank-btn-selected {
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(
+    135deg,
+    var(--accent-solid-bg) 0%,
+    color-mix(in srgb, var(--accent-solid-bg) 72%, var(--rpg-cyan)) 100%
+  );
+  border: 1.5px solid var(--rpg-gold);
+  color: var(--accent-solid-text);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--rpg-gold) 44%, transparent),
+    0 6px 16px color-mix(in srgb, var(--rpg-cyan) 28%, rgba(2, 6, 18, 0.28));
+  transform: translateY(-1px);
+}
+
+:root[data-theme='light'] .tft-rank-btn.tft-rank-btn-selected,
+:root[data-theme='light'] .tft-rank-btn.tft-rank-top4.tft-rank-btn-selected {
+  border-color: var(--accent-primary);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--rpg-gold) 48%, transparent),
+    0 6px 14px color-mix(in srgb, var(--accent-primary) 26%, transparent);
+}
+
+/* --- 5. Inner Modules Frosted Glass Cohesion (Finance + Nested Cards) --- */
+.finance-setup-card,
+.finance-entry-card,
+.finance-history-section {
+  background: var(--bg-surface-glass);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  border-color: color-mix(in srgb, var(--accent-border) 25%, var(--border-subtle));
+  box-shadow:
+    inset 0 1px 0 rgba(240, 230, 210, 0.1),
+    var(--shadow-card);
+}
+
+.finance-setup-card {
+  border-color: rgba(196, 164, 91, 0.38);
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(196, 164, 91, 0.12), transparent 44%),
+    var(--bg-surface-glass);
+}
+
+:root[data-theme='light'] .finance-setup-card,
+:root[data-theme='light'] .finance-entry-card,
+:root[data-theme='light'] .finance-history-section {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 6px 20px rgba(15, 23, 42, 0.06);
+}
+
+.finance-primary-action {
+  border: 1px solid color-mix(in srgb, var(--rpg-gold) 65%, var(--accent-border));
+  color: var(--accent-solid-text);
+  background: linear-gradient(
+    135deg,
+    var(--accent-solid-bg) 0%,
+    color-mix(in srgb, var(--accent-solid-bg) 70%, var(--rpg-cyan)) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 6px 16px color-mix(in srgb, var(--rpg-cyan) 20%, rgba(2, 6, 18, 0.22));
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    filter var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease;
+}
+
+.finance-primary-action:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.task-item,
+.study-note-item,
+.habit-item,
+.goal-item,
+.finance-transaction,
+.tft-stat-card,
+.study-focus-panel,
+.tft-import-panel {
+  background: color-mix(in srgb, var(--bg-surface-subtle) 80%, transparent);
+}
+
+/* --- 6. Apple HIG >= 44px Touch Targets, Filter Chip Strip & Pill Consistency --- */
+.filter-chip-row {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+}
+
+.filter-chip-row::-webkit-scrollbar {
+  display: none;
+}
+
+.study-focus-body .filter-chip-row {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+@media (min-width: 640px) and (hover: hover) {
+  .filter-chip-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
+.filter-chip {
+  min-height: var(--touch-target-min);
+  padding: 0.45rem 0.88rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--bg-surface-subtle) 82%, transparent);
+}
+
+.filter-chip[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.study-focus-summary {
+  min-height: var(--touch-target-min);
+  padding: 0.15rem 0;
+}
+
+.study-focus-summary > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.study-focus-clock-pill {
+  flex-shrink: 0;
+}
+
+.study-focus-summary::after {
+  content: '';
+  flex-shrink: 0;
+  width: 0.52rem;
+  height: 0.52rem;
+  margin-left: 0.15rem;
+  margin-right: 0.2rem;
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  transform: rotate(45deg) translateY(-1px);
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    border-color var(--motion-fast) ease;
+}
+
+.study-focus-panel[open] > .study-focus-summary::after {
+  border-color: var(--accent-text);
+  transform: rotate(-135deg) translateY(-1px);
+}
+
+.phase-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.62rem;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--bg-surface-subtle) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 55%, var(--border-subtle));
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-danger-outline-btn {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--danger-border) 78%, transparent);
+}
+
+.journal-danger-outline-btn:hover:not(:disabled),
+.journal-danger-outline-btn:active:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+
+.journal-empty-state,
+.finance-empty {
+  margin: 0;
+  padding: var(--space-6) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-surface-subtle) 62%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--border-strong) 72%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.journal-empty-state .theme-toggle-btn {
+  margin-top: var(--space-1);
+}
+
+/* --- 7. Per-Module Mobile Layout Fixes (375px–430px iPhone) --- */
+.card-header {
+  align-items: center;
+}
+
+.study-focus-body .finance-form-grid,
+.task-form .finance-form-grid,
+.tft-form .finance-form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 420px) {
+  .finance-form-grid,
+  .study-focus-body .finance-form-grid,
+  .task-form .finance-form-grid,
+  .tft-form .finance-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.task-footer {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: 0.45rem;
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 65%, transparent);
+}
+
+.task-footer .task-due {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.task-footer .selftest-button-row {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.goal-progress-track {
+  height: 0.5rem;
+  background: color-mix(in srgb, var(--border-subtle) 82%, transparent);
+}
+
+.goal-progress-track span {
+  background: linear-gradient(90deg, var(--rpg-cyan), var(--rpg-gold));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--rpg-cyan) 32%, transparent);
+  transition: width var(--motion-base) var(--ease-spring);
+}
+
+.goal-milestone-list {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-surface) 74%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 75%, transparent);
+  gap: 0;
+}
+
+.goal-milestone-list > li {
+  padding: 0.15rem 0;
+}
+
+.goal-milestone-list > li + li {
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 65%, transparent);
+}
+
+.goal-milestone-list .task-check-row {
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  min-height: var(--touch-target-min);
+  cursor: pointer;
+}
+
+.goal-milestone-list .task-checkbox {
+  margin-top: 0;
+}
+
+.habit-week-history {
+  padding: var(--space-2) var(--space-1);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-surface) 58%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
+}
+
+.habit-week-history > :last-child {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.habit-week-history > :last-child .habit-history-mark {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--rpg-gold) 78%, var(--accent-primary)),
+    0 0 10px color-mix(in srgb, var(--rpg-gold) 28%, transparent);
+}
+
+.habit-dashboard-list {
+  gap: var(--space-2);
+}
+
+.habit-today-check {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--bg-surface) 76%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-border) 52%, var(--border-subtle));
+  transition:
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease;
+}
+
+.habit-today-check:has(input:checked) {
+  background: color-mix(in srgb, var(--status-ok-bg) 82%, transparent);
+  border-color: var(--status-ok-border);
+  color: var(--status-ok-text);
+}
+
+.habit-today-check .task-checkbox {
+  margin-top: 0;
+}
+
+.study-focus-body .selftest-button-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.study-focus-body .selftest-button-row > .selftest-action-btn {
+  grid-column: 1 / -1;
+  width: 100%;
+  justify-content: center;
+}
+
+.study-focus-body .selftest-button-row > .theme-toggle-btn {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+  padding: 0.45rem var(--space-2);
+  line-height: 1.3;
+}
+
+.profile-avatar {
+  align-self: center;
+  margin: var(--space-1) 0;
+  border: 3px solid color-mix(in srgb, var(--rpg-gold) 55%, var(--accent-border));
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--accent-soft) 75%, transparent),
+    0 10px 24px rgba(2, 6, 18, 0.2);
+}
+
+.profile-avatar-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-surface-subtle) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
+}
+
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-1);
+}
+
+.profile-form .selftest-button-row {
+  margin-top: var(--space-1);
+}
+
+/* --- 8. V11 Reduced Motion Completeness --- */
+@media (prefers-reduced-motion: reduce) {
+  .arcane-bg-aurora,
+  .arcane-star,
+  .arcane-star-dot,
+  .arcane-mote {
+    animation: none !important;
+  }
+
+  .wallpaper-stage-img,
+  .collage-stage-canvas,
+  .tft-rank-btn,
+  .finance-primary-action,
+  .study-focus-summary::after,
+  .goal-progress-track span,
+  .habit-today-check,
+  .journal-danger-outline-btn {
     transition: none !important;
   }
 }
