@@ -133,6 +133,7 @@ jobs:
               DEVELOPMENT_TEAM="" \
               PROVISIONING_PROFILE_SPECIFIER="" \
               ENABLE_BITCODE=NO \
+              IPHONEOS_DEPLOYMENT_TARGET=15.0 \
               MARKETING_VERSION="$PLIST_VERSION" \
               CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" \
               build
@@ -151,6 +152,7 @@ jobs:
               DEVELOPMENT_TEAM="" \
               PROVISIONING_PROFILE_SPECIFIER="" \
               ENABLE_BITCODE=NO \
+              IPHONEOS_DEPLOYMENT_TARGET=15.0 \
               MARKETING_VERSION="$PLIST_VERSION" \
               CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER:-1}" \
               build
